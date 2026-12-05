@@ -12,8 +12,8 @@ and the api's tables.
 | Var | Default |
 |---|---|
 | `DATABASE_URL` | required, same database as the api |
-| `CACHE_TTL_S` | `2` (in-memory cache per broadcast + `Cache-Control: public, max-age=…`) |
-| `NINETYPLUS_TEST_MODE` | `0` (`1` honours `X-Test-Now`; the cache key includes the effective now, to the second) |
+| `CACHE_TTL_S` | `2` (seconds the broadcast/match/events rows are cached in memory per broadcast, LRU of 500; also `Cache-Control: public, max-age=…`) |
+| `NINETYPLUS_TEST_MODE` | `0` (`1` honours `X-Test-Now`) |
 
 ## Run
 

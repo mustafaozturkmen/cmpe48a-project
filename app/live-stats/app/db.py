@@ -11,7 +11,7 @@ from . import config
 
 log = logging.getLogger("live-stats.db")
 
-engine = create_engine(config.DATABASE_URL, pool_pre_ping=True, pool_size=10, max_overflow=20)
+engine = create_engine(config.DATABASE_URL, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_timeout=10)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 
