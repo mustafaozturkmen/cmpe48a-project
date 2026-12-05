@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState } from "react";
 import { ApiError, api, errText, type Broadcast } from "./api";
-import { Chip, money, navigate, priceNow, serverNow } from "./util";
+import { Chip, money, navigate, serverNow, useTick } from "./util";
 
 const ord = (n: number) => {
   const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
@@ -24,12 +24,15 @@ export default function Checkout({
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => setErr(null), [b?.id]);
+  useTick(1000);
 
   if (!b) return <Dialog.Root open={false} />;
   const m = b.match;
-  const p = priceNow(b) ?? b.price_cents;
-  const live = b.status === "live";
-  const minute = b.live?.minute ?? (live ? Math.floor(((serverNow() - Date.parse(b.starts_at)) / 1000 / m.duration_s) * 90) : 0);
+  // §15.2 late-join price, recomputed every second (the schedule poll can be ~10 s stale)
+  const elapsed = Math.min(m.duration_s, Math.max(0, (serverNow() - Date.parse(b.starts_at)) / 1000));
+  const live = serverNow() >= Date.parse(b.starts_at);
+  const p = live ? Math.floor(b.price_cents * Math.max(0.5, 1 - elapsed / Math.max(1, m.duration_s))) : b.price_cents;
+  const minute = live ? Math.min(90, Math.floor((elapsed * 90) / Math.max(1, m.duration_s))) : 0;
   const off = b.price_cents - p;
 
   const pay = async (e: React.FormEvent) => {
