@@ -1,12 +1,16 @@
-# PLACEHOLDER manifest: not deployed yet. Image names/env/secrets to be finalised with the GKE deploy.
+# GKE Ingress (class gce) -> global external Application Load Balancer on the reserved static IP
+# ninetyplus-ingress-ip (Terraform). Same routing as local/gateway/nginx.conf.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: ninetyplus
+  name: ninetyplus-ingress
   namespace: ninetyplus
   annotations:
+    kubernetes.io/ingress.class: gce
     kubernetes.io/ingress.global-static-ip-name: ninetyplus-ingress-ip
 spec:
+  defaultBackend:
+    service: {name: frontend, port: {number: 3000}}
   rules:
   - http:
       paths:

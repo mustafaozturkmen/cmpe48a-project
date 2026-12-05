@@ -1,0 +1,14 @@
+# Non-secret settings shared by the Deployments (envFrom).
+# The Secret `ninetyplus-secrets` (DATABASE_URL, JWT_SECRET, WATCH_TOKEN_SECRET, INTERNAL_SECRET)
+# is NOT in the repo: scripts/deploy-gcp.sh creates it from the Terraform outputs.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ninetyplus-config
+  namespace: ninetyplus
+data:
+  NINETYPLUS_TEST_MODE: "0"
+  CACHE_TTL_S: "2"
+  TOKEN_GRACE_S: "60"
+  # origin-vm (static internal IP, see infra/terraform/variables.tf origin_internal_ip)
+  ORIGIN_URL: http://10.10.0.11:8082

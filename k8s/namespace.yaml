@@ -1,4 +1,3 @@
-# PLACEHOLDER manifest: not deployed yet. Image names/env/secrets to be finalised with the GKE deploy.
 apiVersion: v1
 kind: Namespace
 metadata:

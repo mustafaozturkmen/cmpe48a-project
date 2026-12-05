@@ -1,53 +1,103 @@
-# PLACEHOLDER manifest: not deployed yet. Image names/env/secrets to be finalised with the GKE deploy.
+# live-stats (FastAPI :8001): per-broadcast live score/events, read-only DB access.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: live-stats
   namespace: ninetyplus
+  labels: {app: live-stats}
 spec:
-  replicas: 2
+  # no replicas: the HPA ninetyplus-live-stats-hpa owns the count (an apply must not reset it)
+  revisionHistoryLimit: 3
   selector:
     matchLabels: {app: live-stats}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
   template:
     metadata:
       labels: {app: live-stats}
     spec:
+      terminationGracePeriodSeconds: 30
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels: {app: live-stats}
       containers:
       - name: live-stats
-        image: REGION-docker.pkg.dev/PROJECT/ninetyplus-images/live-stats:latest
+        image: ninetyplus-live-stats   # set to <registry>/live-stats:<git sha> by scripts/deploy-gcp.sh
         ports:
-        - containerPort: 8001
-        resources:
-          requests: {cpu: 100m, memory: 128Mi}
-          limits: {cpu: 500m, memory: 512Mi}
+        - {name: http, containerPort: 8001}
         env:
-        - {name: DATABASE_URL, valueFrom: {secretKeyRef: {name: ninetyplus-secrets, key: DATABASE_URL}}}
+        - name: DATABASE_URL
+          valueFrom: {secretKeyRef: {name: ninetyplus-secrets, key: DATABASE_URL}}
+        - name: CACHE_TTL_S
+          valueFrom: {configMapKeyRef: {name: ninetyplus-config, key: CACHE_TTL_S}}
+        - name: NINETYPLUS_TEST_MODE
+          valueFrom: {configMapKeyRef: {name: ninetyplus-config, key: NINETYPLUS_TEST_MODE}}
+        resources:
+          requests: {cpu: 100m, memory: 160Mi}
+          limits: {cpu: 500m, memory: 384Mi}
         readinessProbe:
-          httpGet: {path: /stats/healthz, port: 8001}
+          httpGet: {path: /stats/healthz, port: http}
+          initialDelaySeconds: 3
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet: {path: /stats/healthz, port: http}
+          initialDelaySeconds: 20
+          periodSeconds: 15
+          timeoutSeconds: 3
+          failureThreshold: 4
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: live-stats
   namespace: ninetyplus
+  labels: {app: live-stats}
+  annotations:
+    cloud.google.com/neg: '{"ingress": true}'   # container-native LB: the LB targets pod IPs
+    cloud.google.com/backend-config: '{"default": "ninetyplus-live-stats-backendconfig"}'
 spec:
   type: ClusterIP
   selector: {app: live-stats}
   ports:
-  - port: 8001
-    targetPort: 8001
+  - {name: http, port: 8001, targetPort: http, protocol: TCP}
+---
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: ninetyplus-live-stats-backendconfig
+  namespace: ninetyplus
+spec:
+  timeoutSec: 30
+  connectionDraining: {drainingTimeoutSec: 20}
+  healthCheck:
+    type: HTTP
+    requestPath: /stats/healthz
+    port: 8001
+    checkIntervalSec: 10
+    timeoutSec: 5
+    healthyThreshold: 1
+    unhealthyThreshold: 3
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: live-stats
+  name: ninetyplus-live-stats-hpa
   namespace: ninetyplus
 spec:
   scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: live-stats}
-  minReplicas: 2
-  maxReplicas: 6
+  minReplicas: 1
+  maxReplicas: 4
   metrics:
   - type: Resource
     resource:
       name: cpu
       target: {type: Utilization, averageUtilization: 60}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 120

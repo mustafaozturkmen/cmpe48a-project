@@ -1,10 +1,17 @@
-# PLACEHOLDER manifest: not deployed yet. Image names/env/secrets to be finalised with the GKE deploy.
+# Base for the GKE deploy. Images are bare names (ninetyplus-<svc>); scripts/deploy-gcp.sh renders an
+# overlay in .build/ that points them at Artifact Registry with the git-sha tag, so the project id
+# never lands in this (public) repo. Render offline: kubectl kustomize k8s/
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: ninetyplus
+labels:
+- pairs: {app.kubernetes.io/part-of: ninetyplus}
+  includeSelectors: false
 resources:
 - namespace.yaml
-- frontend.yaml
+- configmap.yaml
 - api.yaml
 - live-stats.yaml
 - video-edge.yaml
+- frontend.yaml
 - ingress.yaml
