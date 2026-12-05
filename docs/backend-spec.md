@@ -175,6 +175,7 @@ Header `X-Internal-Secret: <INTERNAL_SECRET>` required; missing/wrong → **401*
 ## 9. Test hooks (only when `NINETYPLUS_TEST_MODE=1`; otherwise **404**)
 - `X-Test-Now` header (see §3) on any endpoint of api and live-stats.
 - `POST /api/internal/test/reset` (needs `X-Internal-Secret`) → **200**; truncates all tables.
+- `GET /api/docs` (Swagger UI) and `GET /api/openapi.json` → **200**; in production both are **404**.
 
 ## 10. Scheduler algorithm (`functions/broadcast-scheduler/scheduler.py`)
 Pure, deterministic given `rng`:

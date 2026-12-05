@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from .config import TEST_MODE
 from .db import init_db
 from .routers import auth, catalog, internal, tickets
 
@@ -17,7 +18,10 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="90+ api", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json",
+# Swagger UI and the OpenAPI schema are served only in test mode (local/test stack), never in production.
+app = FastAPI(title="90+ api", lifespan=lifespan,
+              docs_url="/api/docs" if TEST_MODE else None,
+              openapi_url="/api/openapi.json" if TEST_MODE else None,
               redoc_url=None)
 
 
