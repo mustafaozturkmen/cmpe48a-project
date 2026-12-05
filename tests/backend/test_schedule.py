@@ -4,9 +4,11 @@ import pytest
 
 from helpers import T0, at, bearer, iso, parse, sec
 
-BC_KEYS = {"id", "match", "price_cents", "starts_at", "ends_at", "status", "has_ticket"}
+BC_KEYS = {"id", "match", "price_cents", "starts_at", "ends_at", "status", "has_ticket",
+           "current_price_cents", "live", "tickets_sold"}  # v2 (spec 15.2/15.3)
 MATCH_KEYS = {"id", "slug", "title", "home_team", "away_team", "home_color", "away_color",
-              "competition", "duration_s", "price_cents"}
+              "competition", "duration_s", "price_cents"} | {"home_short", "away_short", "venue", "attendance", "referee", "weather", "home_form", "away_form",
+                 "head_to_head", "tagline", "lineups"}  # v2 (spec 15.3)
 
 
 @pytest.fixture

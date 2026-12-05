@@ -8,7 +8,7 @@ from ..clock import get_now, iso
 from ..db import get_db
 from ..models import Broadcast, Match, Ticket, User
 from ..security import check_id, optional_user
-from ..serializers import broadcast_out, match_out
+from ..serializers import broadcasts_out, match_out
 
 router = APIRouter(prefix="/api")
 
@@ -34,14 +34,15 @@ def get_match(match_id: int, db: Session = Depends(get_db)):
 def schedule(db: Session = Depends(get_db), now: datetime = Depends(get_now),
              user: User | None = Depends(optional_user)):
     order = (Broadcast.starts_at, Broadcast.id)
+    active = Broadcast.interrupted_at.is_(None)  # interrupted broadcasts are listed nowhere (spec 15.1)
     live = list(db.scalars(
-        select(Broadcast).where(Broadcast.starts_at <= now, Broadcast.ends_at > now).order_by(*order)))
+        select(Broadcast).where(active, Broadcast.starts_at <= now, Broadcast.ends_at > now).order_by(*order)))
     upcoming = list(db.scalars(
-        select(Broadcast).where(Broadcast.starts_at > now, Broadcast.starts_at <= now + UPCOMING_WINDOW)
+        select(Broadcast).where(active, Broadcast.starts_at > now, Broadcast.starts_at <= now + UPCOMING_WINDOW)
         .order_by(*order)))
     if len(upcoming) < MIN_UPCOMING:
         upcoming += db.scalars(
-            select(Broadcast).where(Broadcast.starts_at > now + UPCOMING_WINDOW)
+            select(Broadcast).where(active, Broadcast.starts_at > now + UPCOMING_WINDOW)
             .order_by(*order).limit(MIN_UPCOMING - len(upcoming)))
 
     owned: set[int] = set()
@@ -51,6 +52,6 @@ def schedule(db: Session = Depends(get_db), now: datetime = Depends(get_now),
             select(Ticket.broadcast_id).where(Ticket.user_id == user.id, Ticket.broadcast_id.in_(ids))))
     return {
         "now": iso(now),
-        "live": [broadcast_out(b, now, b.id in owned) for b in live],
-        "upcoming": [broadcast_out(b, now, b.id in owned) for b in upcoming],
+        "live": broadcasts_out(db, live, now, owned),
+        "upcoming": broadcasts_out(db, upcoming, now, owned),
     }

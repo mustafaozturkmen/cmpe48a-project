@@ -7,7 +7,8 @@ import helpers as H
 from helpers import (valid_meta, ALL_TYPES, INTERNAL, T0, TEAM_NULL, TEAM_REQUIRED, at, ev, iso, merge, parse, poss,
                      sec, uniq)
 
-BC_KEYS = {"id", "match", "price_cents", "starts_at", "ends_at", "status", "has_ticket"}
+BC_KEYS = {"id", "match", "price_cents", "starts_at", "ends_at", "status", "has_ticket",
+           "current_price_cents", "live", "tickets_sold"}  # v2 (spec 15.2/15.3)
 
 
 # ===================== health & test hooks =====================

@@ -4,7 +4,7 @@ import pytest
 
 from helpers import T0, at, merge, parse, sec
 
-TICKET_KEYS = {"id", "broadcast_id", "price_cents", "created_at"}
+TICKET_KEYS = {"id", "broadcast_id", "price_cents", "created_at", "refunded_at", "refund_cents"}  # v2 (spec 15.1)
 CARD = "4242424242424242"
 
 

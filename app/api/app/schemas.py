@@ -21,8 +21,9 @@ def _no_nul(v: str) -> str:
 
 EVENT_TYPES = {
     "kickoff", "goal", "shot", "shot_on_target", "corner", "foul",
-    "yellow", "red", "sub", "half_time", "full_time", "possession",
+    "yellow", "red", "sub", "half_time", "full_time", "possession", "commentary",
 }
+TEAM_OPTIONAL = {"commentary"}  # v2: team may be set or null
 TEAM_REQUIRED = {"goal", "shot", "shot_on_target", "corner", "foul", "yellow", "red", "sub"}
 
 
@@ -69,6 +70,102 @@ class PurchaseIn(BaseModel):
         return digits
 
 
+SHORT_RE = re.compile(r"[A-Z]{3}")
+FORM_RE = re.compile(r"[WDL]{5}")
+FORMATION_RE = re.compile(r"[0-9]+(-[0-9]+)+")
+MAX_TEXT = 200
+
+
+def _text(v: str, limit: int = MAX_TEXT) -> str:
+    v = _no_nul(v)
+    if len(v) > limit:
+        raise ValueError(f"must be at most {limit} characters")
+    return v
+
+
+class PlayerIn(BaseModel):
+    number: int
+    name: str
+    pos: Literal["GK", "DF", "MF", "FW"]
+
+    @field_validator("number")
+    @classmethod
+    def check_number(cls, v: int) -> int:
+        if not 1 <= v <= 99:
+            raise ValueError("number must be 1-99")
+        return v
+
+    @field_validator("name")
+    @classmethod
+    def check_name(cls, v: str) -> str:
+        v = _text(v, 80)
+        if not v.strip():
+            raise ValueError("name must not be empty")
+        return v
+
+
+class LineupIn(BaseModel):
+    formation: str
+    players: list[PlayerIn]
+    bench: list[PlayerIn] = []
+
+    @field_validator("formation")
+    @classmethod
+    def check_formation(cls, v: str) -> str:
+        if not FORMATION_RE.fullmatch(v) or len(v) > 16:
+            raise ValueError("formation must look like 4-3-3")
+        return v
+
+    @field_validator("players")
+    @classmethod
+    def check_players(cls, v: list) -> list:
+        if len(v) != 11:
+            raise ValueError("players must have exactly 11 entries")
+        return v
+
+    @field_validator("bench")
+    @classmethod
+    def check_bench(cls, v: list) -> list:
+        if len(v) > 9:
+            raise ValueError("bench must have 0-9 entries")
+        return v
+
+
+class LineupsIn(BaseModel):
+    home: LineupIn
+    away: LineupIn
+
+
+class WeatherIn(BaseModel):
+    temp_c: int
+    condition: str
+
+    @field_validator("temp_c")
+    @classmethod
+    def check_temp(cls, v: int) -> int:
+        if not -100 <= v <= 100:
+            raise ValueError("temp_c must be -100..100")
+        return v
+
+    @field_validator("condition")
+    @classmethod
+    def check_condition(cls, v: str) -> str:
+        return _text(v, 80)
+
+
+class HeadToHeadIn(BaseModel):
+    home_wins: int
+    draws: int
+    away_wins: int
+
+    @field_validator("home_wins", "draws", "away_wins")
+    @classmethod
+    def check_count(cls, v: int) -> int:
+        if not 0 <= v <= INT32_MAX:
+            raise ValueError("must be >= 0")
+        return v
+
+
 class MetaIn(BaseModel):
     slug: str
     title: str
@@ -79,6 +176,49 @@ class MetaIn(BaseModel):
     competition: str
     duration_s: int
     price_cents: int
+    # v2 optional fields (spec 15.3); absent -> null
+    home_short: str | None = None
+    away_short: str | None = None
+    venue: str | None = None
+    attendance: int | None = None
+    referee: str | None = None
+    weather: WeatherIn | None = None
+    home_form: str | None = None
+    away_form: str | None = None
+    head_to_head: HeadToHeadIn | None = None
+    tagline: str | None = None
+    lineups: LineupsIn | None = None
+
+    @field_validator("home_short", "away_short")
+    @classmethod
+    def check_short(cls, v: str | None) -> str | None:
+        if v is not None and not SHORT_RE.fullmatch(v):
+            raise ValueError("must be 3 upper-case letters")
+        return v
+
+    @field_validator("home_form", "away_form")
+    @classmethod
+    def check_form(cls, v: str | None) -> str | None:
+        if v is not None and not FORM_RE.fullmatch(v):
+            raise ValueError("form must be exactly 5 of W/D/L")
+        return v
+
+    @field_validator("venue", "referee")
+    @classmethod
+    def check_opt_text(cls, v: str | None) -> str | None:
+        return None if v is None else _text(v)
+
+    @field_validator("tagline")
+    @classmethod
+    def check_tagline(cls, v: str | None) -> str | None:
+        return None if v is None else _text(v, 140)
+
+    @field_validator("attendance")
+    @classmethod
+    def check_attendance(cls, v: int | None) -> int | None:
+        if v is not None and not 0 <= v <= INT32_MAX:
+            raise ValueError("attendance must be >= 0")
+        return v
 
     @field_validator("slug")
     @classmethod
@@ -114,6 +254,12 @@ class EventIn(BaseModel):
     team: Literal["home", "away"] | None = None
     player: str | None = None
     detail: dict[str, Any] = {}
+    text: str | None = None
+
+    @field_validator("text")
+    @classmethod
+    def check_text_line(cls, v: str | None) -> str | None:
+        return None if v is None else _text(v, 200)
 
     @field_validator("minute")
     @classmethod
@@ -149,7 +295,7 @@ class EventIn(BaseModel):
     def check_team_and_detail(self):
         if self.type in TEAM_REQUIRED and self.team is None:
             raise ValueError(f"team is required for {self.type}")
-        if self.type not in TEAM_REQUIRED and self.team is not None:
+        if self.type not in TEAM_REQUIRED and self.type not in TEAM_OPTIONAL and self.team is not None:
             raise ValueError(f"team must be null for {self.type}")
         if self.type == "possession":
             home = self.detail.get("home")

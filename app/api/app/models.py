@@ -12,6 +12,7 @@ def _utcnow() -> datetime:
 
 
 TS = DateTime(timezone=True)
+JSONB_T = JSON().with_variant(JSONB(), "postgresql")
 
 
 class User(Base):
@@ -36,6 +37,18 @@ class Match(Base):
     duration_s: Mapped[int] = mapped_column(Integer, nullable=False)
     price_cents: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    # v2 (spec 15.3): optional match details, null when absent from meta.json
+    home_short: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    away_short: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    venue: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attendance: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    referee: Mapped[str | None] = mapped_column(Text, nullable=True)
+    weather: Mapped[dict | None] = mapped_column(JSONB_T, nullable=True)
+    home_form: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    away_form: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    head_to_head: Mapped[dict | None] = mapped_column(JSONB_T, nullable=True)
+    tagline: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lineups: Mapped[dict | None] = mapped_column(JSONB_T, nullable=True)
     created_at: Mapped[datetime] = mapped_column(TS, default=_utcnow, nullable=False)
 
 
@@ -48,7 +61,8 @@ class MatchEvent(Base):
     type: Mapped[str] = mapped_column(String(32), nullable=False)
     team: Mapped[str | None] = mapped_column(String(8), nullable=True)
     player: Mapped[str | None] = mapped_column(Text, nullable=True)
-    detail: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), default=dict, nullable=False)
+    detail: Mapped[dict] = mapped_column(JSONB_T, default=dict, nullable=False)
+    text: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Broadcast(Base):
@@ -62,11 +76,19 @@ class Broadcast(Base):
     created_by: Mapped[str] = mapped_column(String(16), nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    interrupted_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
     created_at: Mapped[datetime] = mapped_column(TS, default=_utcnow, nullable=False)
 
     match: Mapped[Match] = relationship(lazy="joined", innerjoin=True)
 
+    @property
+    def effective_end(self) -> datetime:
+        """Where the broadcast really ends: interrupted_at if it was interrupted (spec 15.1)."""
+        return self.interrupted_at if self.interrupted_at is not None else self.ends_at
+
     def status(self, now: datetime) -> str:
+        if self.interrupted_at is not None:
+            return "interrupted"
         if now < self.starts_at:
             return "scheduled"
         if now < self.ends_at:
@@ -82,3 +104,5 @@ class Ticket(Base):
     broadcast_id: Mapped[int] = mapped_column(ForeignKey("broadcasts.id"), index=True, nullable=False)
     price_cents: Mapped[int] = mapped_column(Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(TS, default=_utcnow, nullable=False)
+    refunded_at: Mapped[datetime | None] = mapped_column(TS, nullable=True)
+    refund_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
