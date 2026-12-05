@@ -190,3 +190,23 @@ def test_text_too_long_on_goal_422(match_ready):
 
 def test_commentary_bad_team_422(match_ready):
     assert match_ready(valid_meta(), [com(1, team="nobody")]).status_code == 422
+
+
+@pytest.mark.parametrize("field,value", [("attendance", 1.5), ("weather", {"temp_c": 7.5, "condition": "Fog"}),
+                                         ("tagline", 42), ("venue", ["a"])])
+def test_wrong_types_422(match_ready, field, value):
+    assert match_ready(valid_meta(**{field: value})).status_code == 422
+
+
+def test_player_number_float_422(match_ready):
+    lu = lineup()
+    lu["players"][5]["number"] = 7.5
+    assert match_ready(valid_meta(lineups={"home": lu, "away": lineup()})).status_code == 422
+
+
+def test_event_text_non_string_422(match_ready):
+    assert match_ready(valid_meta(), [com(1, text=123)]).status_code == 422
+
+
+def test_unknown_type_still_422(match_ready):
+    assert match_ready(valid_meta(), [ev(1, "banter", team=None)]).status_code == 422

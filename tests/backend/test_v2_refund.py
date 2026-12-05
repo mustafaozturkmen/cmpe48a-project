@@ -266,3 +266,19 @@ def test_extend_capacity_counts_until_interrupted_at(interrupt, extend, make_mat
     r = extend([(m["id"], T0 + sec(90))], now=now)
     assert r.status_code == 200
     assert r.json()["rejected"] and r.json()["rejected"][0]["reason"] == "over_capacity", r.text
+
+
+def test_schedule_upcoming_refills_to_three_without_interrupted(schedule, interrupt, make_match, make_broadcast):
+    # all start > now + 20 min, so upcoming is "next 3"; interrupting the first must pull in the 4th
+    bs = [make_broadcast(make_match(), T0 + sec(3600 + 200 * i)) for i in range(4)]
+    assert interrupt(bs[0]["id"], T0).status_code == 200
+    ids = [b["id"] for b in schedule(T0 + sec(10)).json()["upcoming"]]
+    assert ids == [b["id"] for b in bs[1:]]
+
+
+def test_refunded_at_is_interruption_time(api, interrupt, make_user, purchase, bc):
+    u = make_user()
+    purchase(u, bc["id"], now=T0)
+    interrupt(bc["id"], S(bc, 33))
+    t = my_tickets(api, u, S(bc, 40))[0]["ticket"]
+    assert abs((parse(t["refunded_at"]) - S(bc, 33)).total_seconds()) <= 1

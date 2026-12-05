@@ -97,7 +97,8 @@ def test_last_goal_latest_le_elapsed(setup, get_stats):
 
 
 def test_last_goal_scheduled_null(setup, get_stats):
-    b = setup([ev(0, "goal")])
+    # elapsed is 0 while scheduled, so only goals at video_t 0 could count; use video_t 1
+    b = setup([ev(1, "goal")])
     assert get_stats(b["id"], S(b, -50)).json()["last_goal"] is None
 
 
@@ -187,3 +188,21 @@ def test_tickets_sold_per_broadcast(schedule, setup, make_user, purchase):
     purchase(make_user(), a["id"], now=T0)
     j = schedule(T0).json()
     assert find(j, a["id"])["tickets_sold"] == 1 and find(j, c["id"])["tickets_sold"] == 0
+
+
+def test_commentary_with_team_no_momentum(setup, get_stats):
+    b = setup([com(1, team="home"), com(2, team="away"), ev(3, "foul"), ev(4, "red", team="away")])
+    j = get_stats(b["id"], S(b, 4)).json()
+    assert j["momentum"] == [{"from_minute": 0, "home": 0, "away": 0}]
+
+
+def test_last_goal_frozen_when_interrupted(api, setup, get_stats):
+    b = setup([ev(10, "goal"), ev(40, "goal", team="away")])
+    interrupt(api, b["id"], S(b, 30))
+    lg = get_stats(b["id"], S(b, 80)).json()["last_goal"]
+    assert lg["video_t"] == 10 and lg["team"] == "home"
+
+
+def test_schedule_live_score_counts_only_past_goals(schedule, setup):
+    b = setup([ev(5, "goal"), ev(50, "goal")])
+    assert find(schedule(S(b, 6)).json(), b["id"])["live"]["score"] == {"home": 1, "away": 0}
