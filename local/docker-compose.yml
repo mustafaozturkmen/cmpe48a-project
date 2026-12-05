@@ -67,9 +67,14 @@ services:
     environment:
       API_BASE_URL: http://api:8000
       INTERNAL_SECRET: ${INTERNAL_SECRET:?}
+      MEDIA_BUCKET: ninetyplus-media
+      STORAGE_EMULATOR_HOST: http://fake-gcs:4443
+      POLL_INTERVAL_S: "5"
+      HLS_RETENTION_S: "600"
     ports: ["8082:8082"]
     depends_on:
       api: {condition: service_healthy}
+      fake-gcs: {condition: service_started}
 
   gateway:
     image: nginx:1.27-alpine
