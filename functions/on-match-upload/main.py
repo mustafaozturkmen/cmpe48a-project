@@ -1,15 +1,54 @@
-"""90+ on-match-upload (skeleton).
+"""90+ on-match-upload (CloudEvent google.cloud.storage.object.v1.finalized).
 
-Fires when an object lands in the media bucket. Will tell the api that a
-match (video + stats file) is ready: POST {API_BASE_URL}/api/match-ready
-with the X-Match-Ready-Secret header. Logic is added with the api.
+meta.json is uploaded last, so its arrival means the match is complete: read meta.json and events.json
+from the same prefix and POST them to the api's /api/internal/match-ready. Everything else is ignored.
+Works against fake-gcs locally via STORAGE_EMULATOR_HOST.
 """
 import json
+import os
+import re
 
 import functions_framework
+import requests
+from google.api_core.exceptions import NotFound
+from google.cloud import storage
+
+META_RE = re.compile(r"^matches/([a-z0-9-]+)/meta\.json$")
+TIMEOUT_S = 30
+
+
+def _client() -> storage.Client:
+    if os.environ.get("STORAGE_EMULATOR_HOST"):
+        from google.auth.credentials import AnonymousCredentials
+
+        return storage.Client(project=os.environ.get("GOOGLE_CLOUD_PROJECT", "local"),
+                              credentials=AnonymousCredentials())
+    return storage.Client()
 
 
 @functions_framework.cloud_event
 def on_match_upload(cloud_event):
     data = cloud_event.data
-    print(json.dumps({"event": "object_finalized", "bucket": data.get("bucket"), "name": data.get("name")}))
+    bucket_name, name = data.get("bucket"), data.get("name", "")
+    m = META_RE.match(name)
+    if not m:
+        print(json.dumps({"event": "ignored", "bucket": bucket_name, "name": name}))
+        return
+
+    bucket = _client().bucket(bucket_name)
+    meta = json.loads(bucket.blob(name).download_as_bytes())
+    try:
+        events = json.loads(bucket.blob(f"matches/{m.group(1)}/events.json").download_as_bytes())
+    except NotFound:
+        events = []
+
+    resp = requests.post(
+        f"{os.environ['API_BASE_URL'].rstrip('/')}/api/internal/match-ready",
+        json={"meta": meta, "events": events},
+        headers={"X-Internal-Secret": os.environ["INTERNAL_SECRET"]},
+        timeout=TIMEOUT_S,
+    )
+    print(json.dumps({"event": "match_ready", "slug": m.group(1), "status": resp.status_code,
+                      "body": resp.text[:500]}))
+    if resp.status_code >= 500:
+        resp.raise_for_status()  # server-side problem: fail so the event can be retried
