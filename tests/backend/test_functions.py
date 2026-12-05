@@ -131,11 +131,14 @@ def free_port():
 @contextlib.contextmanager
 def run_function(directory, target, signature, env):
     port = free_port()
-    full_env = {**os.environ, **env}
+    full_env = {**os.environ, "PYTHONUNBUFFERED": "1", **env}
     proc = subprocess.Popen(
         [sys.executable, "-m", "functions_framework", "--target", target, "--signature-type", signature,
          "--port", str(port), "--host", "127.0.0.1", "--source", str(REPO / "functions" / directory / "main.py")],
         cwd=str(REPO / "functions" / directory), env=full_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out_lines = []
+    threading.Thread(target=lambda: [out_lines.append(l.decode(errors="replace")) for l in proc.stdout],
+                     daemon=True).start()
     try:
         deadline = time.time() + 30
         while True:
@@ -144,9 +147,9 @@ def run_function(directory, target, signature, env):
                 break
             except OSError:
                 if proc.poll() is not None or time.time() > deadline:
-                    out = proc.stdout.read().decode(errors="replace") if proc.poll() is not None else ""
-                    pytest.skip(f"function {directory} did not start: {out[-500:]}")
+                    pytest.fail(f"function {directory} did not start: {''.join(out_lines)[-800:]}")
                 time.sleep(0.2)
+        run_function.last_output = out_lines
         yield f"http://127.0.0.1:{port}"
     finally:
         proc.terminate()
@@ -334,3 +337,91 @@ def test_upload_api_unreachable_raises(fake_gcs):
            "STORAGE_EMULATOR_HOST": fake_gcs.url, "GOOGLE_CLOUD_PROJECT": "local"}
     with run_function("on-match-upload", "on_match_upload", "cloudevent", env) as url:
         assert send(url, "matches/abc-1/meta.json").status_code >= 500
+
+
+def test_upload_nan_in_meta_or_events_skipped(upload_url, fake_api, fake_gcs):
+    bad_meta = json.dumps(META).replace('"duration_s": 90', '"duration_s": NaN').encode()
+    put(fake_gcs, "matches/abc-1/meta.json", bad_meta)
+    assert send(upload_url, "matches/abc-1/meta.json").status_code < 400
+    put(fake_gcs, "matches/abc-1/meta.json", META)
+    put(fake_gcs, "matches/abc-1/events.json", b'[{"video_t": NaN, "minute": 1, "type": "goal", "team": "home"}]')
+    assert send(upload_url, "matches/abc-1/meta.json").status_code < 400
+    assert match_ready_posts(fake_api) == []
+
+
+def test_upload_event_for_missing_meta_not_retried(upload_url, fake_api, fake_gcs):
+    r = send(upload_url, "matches/abc-1/meta.json")  # object not in bucket
+    assert r.status_code < 500, r.text
+    assert match_ready_posts(fake_api) == []
+
+
+@pytest.mark.parametrize("status", [401, 422])
+def test_upload_api_4xx_not_retried(upload_url, fake_api, fake_gcs, status):
+    put(fake_gcs, "matches/abc-1/meta.json", META)
+    fake_api.responses[("POST", "/api/internal/match-ready")] = (status, {"detail": "no"})
+    assert send(upload_url, "matches/abc-1/meta.json").status_code < 500
+
+
+# ------------------------------------------------------------------ origin-VM watchdog (stubbed compute_v1)
+STUB_INIT = """
+import json, os
+class _Inst:
+    def __init__(self, status): self.status = status
+class InstancesClient:
+    def __init__(self, *a, **k): pass
+    def _rec(self, op, kw):
+        with open(os.environ["STUB_CALLS_FILE"], "a") as f:
+            f.write(json.dumps({"op": op, "kw": {k: str(v) for k, v in kw.items()}}) + "\\n")
+    def get(self, *a, **kw):
+        self._rec("get", kw)
+        return _Inst(os.environ.get("STUB_VM_STATUS", "RUNNING"))
+    def start(self, *a, **kw):
+        self._rec("start", kw)
+    def resume(self, *a, **kw):
+        self._rec("resume", kw)
+    def __getattr__(self, name):
+        def f(*a, **kw):
+            self._rec(name, kw)
+        return f
+def __getattr__(name):
+    class _Any:
+        def __init__(self, *a, **k): self.__dict__.update(k)
+    return _Any
+"""
+
+
+@pytest.fixture(scope="module")
+def stub_dir(tmp_path_factory):
+    d = tmp_path_factory.mktemp("stub")
+    pkg = d / "google" / "cloud" / "compute_v1"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text(STUB_INIT)
+    return d
+
+
+def tick_with_vm(stub_dir, tmp_path, api_url, vm_status):
+    calls = tmp_path / "calls.jsonl"
+    env = {"API_BASE_URL": api_url, "INTERNAL_SECRET": SECRET, "PROJECT_ID": "proj", "ZONE": "zone-a",
+           "ORIGIN_VM": "origin-vm", "STUB_CALLS_FILE": str(calls), "STUB_VM_STATUS": vm_status,
+           "PYTHONPATH": str(stub_dir) + os.pathsep + os.environ.get("PYTHONPATH", "")}
+    with run_function("broadcast-scheduler", "broadcast_tick", "http", env) as url:
+        r = httpx.post(url, timeout=60)
+    ops = [json.loads(l)["op"] for l in calls.read_text().splitlines()] if calls.exists() else []
+    return r, ops
+
+
+@pytest.mark.parametrize("vm_status,expected", [("TERMINATED", "start"), ("STOPPED", "start"),
+                                                ("SUSPENDED", "resume"), ("RUNNING", None)])
+def test_watchdog_vm_states(stub_dir, tmp_path, fake_api, vm_status, expected):
+    r, ops = tick_with_vm(stub_dir, tmp_path, fake_api.url, vm_status)
+    assert "get" in ops, "watchdog never called the stub; function log: " + "".join(run_function.last_output)
+    assert r.status_code == 200, r.text
+    assert ("start" in ops) == (expected == "start")
+    assert ("resume" in ops) == (expected == "resume")
+
+
+def test_watchdog_runs_when_api_down(stub_dir, tmp_path):
+    r, ops = tick_with_vm(stub_dir, tmp_path, f"http://127.0.0.1:{free_port()}", "TERMINATED")
+    assert "get" in ops, "watchdog never called the stub; function log: " + "".join(run_function.last_output)
+    assert r.status_code == 502 and "error" in r.json()
+    assert "start" in ops

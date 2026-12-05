@@ -111,3 +111,40 @@ def test_wrong_method_405_json(api):
 def test_malformed_bodies_never_500(api, path, body):
     r = api.post(path, content=body, headers=merge({"Content-Type": "application/json"}, INTERNAL))
     assert 400 <= r.status_code < 500
+
+
+# ---- N1: non-finite JSON literals (hand-written bodies) must be 422, never 500
+NONFINITE = ["NaN", "Infinity", "-Infinity"]
+
+
+def _raw(api, path, body, headers=None):
+    return api.post(path, content=body, headers={"Content-Type": "application/json", **(headers or {})})
+
+
+@pytest.mark.parametrize("lit", NONFINITE)
+def test_nonfinite_register_login(api, lit):
+    r = _raw(api, "/api/auth/register", '{"email": "a@example.com", "password": %s, "display_name": "x"}' % lit)
+    assert r.status_code == 422
+    r = _raw(api, "/api/auth/login", '{"email": "a@example.com", "password": %s}' % lit)
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("lit", NONFINITE)
+def test_nonfinite_purchase(api, make_user, make_match, make_broadcast, lit):
+    u = make_user()
+    b = make_broadcast(make_match(), T0 + sec(100))
+    r = _raw(api, f"/api/broadcasts/{b['id']}/purchase", '{"card_number": %s}' % lit, {**u.h, **at(T0)})
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("lit", NONFINITE)
+def test_nonfinite_match_ready(api, lit):
+    meta = ('{"slug": "nf-1", "title": "t", "home_team": "h", "away_team": "a", "home_color": "#000000", '
+            '"away_color": "#ffffff", "competition": "c", "duration_s": %s, "price_cents": 5}')
+    assert _raw(api, "/api/internal/match-ready", '{"meta": %s, "events": []}' % (meta % lit), INTERNAL).status_code == 422
+    ok = meta % "90"
+    for evt in ('{"video_t": %s, "minute": 1, "type": "goal", "team": "home"}' % lit,
+                '{"video_t": 1, "minute": 1, "type": "goal", "team": "home", "detail": {"x": %s}}' % lit,
+                '{"video_t": 1, "minute": 1, "type": "possession", "team": null, "detail": {"home": %s}}' % lit):
+        r = _raw(api, "/api/internal/match-ready", '{"meta": %s, "events": [%s]}' % (ok, evt), INTERNAL)
+        assert r.status_code == 422, (evt, r.status_code)
