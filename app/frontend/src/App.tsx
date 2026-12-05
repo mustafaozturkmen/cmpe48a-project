@@ -12,6 +12,7 @@ type Ctx = {
   user: User | null;
   schedule: Schedule | null;
   refreshSchedule: () => void;
+  purchases: number;
   askLogin: (then?: () => void) => void;
   buy: (b: Broadcast) => void;
   logout: () => void;
@@ -35,6 +36,7 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState<null | { then?: () => void }>(null);
   const [checkout, setCheckout] = useState<Broadcast | null>(null);
   const [authVer, setAuthVer] = useState(0);
+  const [purchases, setPurchases] = useState(0);
 
   const loadMe = useCallback(() => {
     if (!auth.get()) return setUser(null);
@@ -73,7 +75,7 @@ export default function App() {
     navigate("/");
   };
 
-  const ctx: Ctx = { user, schedule: sched.data, refreshSchedule: sched.refresh, askLogin, buy, logout };
+  const ctx: Ctx = { user, schedule: sched.data, refreshSchedule: sched.refresh, purchases, askLogin, buy, logout };
   const watchMatch = /^\/watch\/(\d+)/.exec(path);
   const onWatch = !!watchMatch;
 
@@ -116,6 +118,7 @@ export default function App() {
         onClose={() => setCheckout(null)}
         onBought={(b) => {
           setCheckout(null);
+          setPurchases((n) => n + 1);
           sched.refresh();
           navigate(`/watch/${b.id}`);
         }}

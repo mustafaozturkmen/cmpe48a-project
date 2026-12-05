@@ -18,7 +18,7 @@ type Phase =
   | { k: "interrupted" };
 
 export default function Watch({ id }: { id: number }) {
-  const { schedule, user, askLogin, buy } = useApp();
+  const { schedule, user, askLogin, buy, purchases } = useApp();
   const [phase, setPhase] = useState<Phase>({ k: "loading" });
   const [mine, setMine] = useState<{ ticket: Ticket; broadcast: Broadcast } | null>(null);
   const [stats, setStats] = useState<LiveStats | null>(null);
@@ -37,7 +37,7 @@ export default function Watch({ id }: { id: number }) {
       .tickets()
       .then((ts) => setMine(ts.find((t) => t.broadcast.id === id || t.ticket.broadcast_id === id) ?? null))
       .catch(() => {});
-  }, [user, id, phase.k]);
+  }, [user, id, phase.k, purchases]);
 
   // watch token
   useEffect(() => {
@@ -59,7 +59,7 @@ export default function Watch({ id }: { id: number }) {
     return () => {
       alive = false;
     };
-  }, [id, tokenTry, user?.id]);
+  }, [id, tokenTry, user?.id, purchases]);
 
   // live-stats poll
   useEffect(() => {
