@@ -4,7 +4,8 @@ Loop: poll GET /api/internal/broadcasts/upcoming every POLL_INTERVAL_S. For each
   1. caches matches/<slug>/video.mp4 from the media bucket (once per object generation),
   2. waits for starts_at, then runs `ffmpeg -re [-ss offset] -i video.mp4 -c copy -f hls` into
      HLS_ROOT/<id>/index.m3u8 (2 s segments, window 6, old segments deleted, ENDLIST at the end),
-  3. reports started (first playlist written) / finished (ffmpeg exit 0) to the api,
+  3. reports started (first playlist written) / finished (ffmpeg exit 0) to the api, or interrupted when it
+     gives up before ends_at (video missing/corrupt, restarts exhausted; the api then refunds the tickets),
   4. restarts ffmpeg with the current offset if it dies early (bounded), and
   5. removes HLS_ROOT/<id>/ HLS_RETENTION_S after the end.
 A late start (agent restarted / joined while live) seeks to now - starts_at, so the stream still ends at ends_at.
@@ -31,6 +32,7 @@ CACHE_DIR = os.environ.get("CACHE_DIR", "/var/cache/ninetyplus")
 POLL_S = float(os.environ.get("POLL_INTERVAL_S", "5"))
 RETENTION_S = float(os.environ.get("HLS_RETENTION_S", "600"))
 MAX_RESTARTS = int(os.environ.get("MAX_RESTARTS", "5"))
+MISSING_GRACE_S = float(os.environ.get("MISSING_VIDEO_GRACE_S", "10"))  # keep retrying a download this long past starts_at
 SEG_S = 2
 
 _log_lock = threading.Lock()
@@ -59,7 +61,7 @@ def api_get_upcoming():
 
 
 def report(bid, what, give_up_after_s=1800):
-    """POST started/finished in the background, retrying with backoff. Never raises."""
+    """POST started/finished/interrupted in the background, retrying with backoff. Never raises."""
     def run():
         delay, deadline = 1.0, now() + give_up_after_s
         while not STOP.is_set():
@@ -69,8 +71,8 @@ def report(bid, what, give_up_after_s=1800):
                 if r.status_code == 200:
                     log(f"{what}_reported", bid=bid, body=r.json())
                     return
-                if r.status_code == 404:
-                    log(f"{what}_report_failed", bid=bid, status=404, final=True)
+                if r.status_code in (404, 409):   # unknown broadcast / interrupted after its end: no point retrying
+                    log(f"{what}_report_failed", bid=bid, status=r.status_code, final=True)
                     return
                 err = f"HTTP {r.status_code}"
             except Exception as e:  # noqa: BLE001
@@ -173,6 +175,10 @@ class Worker(threading.Thread):
                 if now() >= self.ends_at:
                     log("skipped", bid=self.bid, slug=self.slug, reason="no_video_before_end", error=str(e))
                     return
+                if now() >= self.starts_at + MISSING_GRACE_S:
+                    log("gave_up", bid=self.bid, slug=self.slug, reason="no_video", error=str(e))
+                    report(self.bid, "interrupted")
+                    return
                 log("download_failed", bid=self.bid, slug=self.slug, error=str(e), retry_in_s=POLL_S)
                 STOP.wait(POLL_S)
 
@@ -208,7 +214,8 @@ class Worker(threading.Thread):
             self._append_endlist()
             log("gave_up" if remaining > SEG_S else "finished", bid=self.bid, slug=self.slug, rc=rc,
                 attempts=attempt, remaining_s=round(remaining, 1), ffmpeg_tail=tail)
-            report(self.bid, "finished")
+            # spec 15.1: giving up at any point before ends_at is an interruption (no tolerance)
+            report(self.bid, "interrupted" if now() < self.ends_at else "finished")
             break
 
         end = now()
