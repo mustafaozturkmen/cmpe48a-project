@@ -1,0 +1,54 @@
+# PLACEHOLDER manifest: not deployed yet. Image names/env/secrets to be finalised with the GKE deploy.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: video-edge
+  namespace: ninetyplus
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: video-edge}
+  template:
+    metadata:
+      labels: {app: video-edge}
+    spec:
+      containers:
+      - name: video-edge
+        image: REGION-docker.pkg.dev/PROJECT/ninetyplus-images/video-edge:latest
+        ports:
+        - containerPort: 8081
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {cpu: 500m, memory: 512Mi}
+        env:
+        - {name: WATCH_TOKEN_SECRET, valueFrom: {secretKeyRef: {name: ninetyplus-secrets, key: WATCH_TOKEN_SECRET}}}
+        - {name: ORIGIN_URL, value: "http://ORIGIN_VM_INTERNAL_IP:8082"}   # TODO
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8081}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: video-edge
+  namespace: ninetyplus
+spec:
+  type: ClusterIP
+  selector: {app: video-edge}
+  ports:
+  - port: 8081
+    targetPort: 8081
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: video-edge
+  namespace: ninetyplus
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: video-edge}
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target: {type: Utilization, averageUtilization: 60}

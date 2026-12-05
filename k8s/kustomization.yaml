@@ -1,0 +1,10 @@
+# PLACEHOLDER manifest: not deployed yet. Image names/env/secrets to be finalised with the GKE deploy.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- namespace.yaml
+- frontend.yaml
+- api.yaml
+- live-stats.yaml
+- video-edge.yaml
+- ingress.yaml

@@ -1,0 +1,24 @@
+# PLACEHOLDER manifest: not deployed yet. Image names/env/secrets to be finalised with the GKE deploy.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ninetyplus
+  namespace: ninetyplus
+  annotations:
+    kubernetes.io/ingress.global-static-ip-name: ninetyplus-ingress-ip
+spec:
+  rules:
+  - http:
+      paths:
+      - path: /api
+        pathType: Prefix
+        backend: {service: {name: api, port: {number: 8000}}}
+      - path: /stats
+        pathType: Prefix
+        backend: {service: {name: live-stats, port: {number: 8001}}}
+      - path: /live
+        pathType: Prefix
+        backend: {service: {name: video-edge, port: {number: 8081}}}
+      - path: /
+        pathType: Prefix
+        backend: {service: {name: frontend, port: {number: 3000}}}
