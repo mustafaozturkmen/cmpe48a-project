@@ -31,7 +31,8 @@ def register(body: RegisterIn, db: Session = Depends(get_db), now: datetime = De
 
 @router.post("/auth/login")
 def login(body: LoginIn, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
+    email = body.email.strip().lower()
+    user = None if "\x00" in email else db.scalar(select(User).where(User.email == email))
     ok = verify_password(body.password, user.password_hash if user else DUMMY_HASH)
     if user is None or not ok:
         raise HTTPException(401, "invalid_credentials")

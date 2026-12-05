@@ -46,6 +46,8 @@ def test_reset(db: Session = Depends(get_db)):
 @router.post("/match-ready", dependencies=[Depends(require_internal)])
 def match_ready(body: MatchReadyIn, db: Session = Depends(get_db), now: datetime = Depends(get_now)):
     meta = body.meta
+    # Serialise uploads of the same slug, so concurrent calls for a NEW slug don't race on INSERT (spec C16).
+    db.execute(text("SELECT pg_advisory_xact_lock(90002, hashtext(:slug))"), {"slug": meta.slug})
     match = db.scalar(select(Match).where(Match.slug == meta.slug).with_for_update())
     if match is None:
         match = Match(slug=meta.slug, created_at=now)

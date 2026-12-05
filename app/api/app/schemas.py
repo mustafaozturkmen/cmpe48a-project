@@ -1,13 +1,23 @@
 """Request bodies. Responses are built by serializers.py (to control the datetime format)."""
+import json
 import re
 from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, field_validator, model_validator
 
-COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
-SLUG_RE = re.compile(r"^[a-z0-9-]{1,64}$")
+# Always used with fullmatch (a trailing newline must not pass, spec C15).
+COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}")
+SLUG_RE = re.compile(r"[a-z0-9-]{1,64}")
 INT32_MAX = 2**31 - 1
+MIN_YEAR, MAX_YEAR = 2000, 2100  # accepted range for client-supplied datetimes (spec C15)
+
+
+def _no_nul(v: str) -> str:
+    # Postgres text cannot hold NUL bytes; reject them here instead of failing with a 500.
+    if "\x00" in v:
+        raise ValueError("NUL characters are not allowed")
+    return v
 
 EVENT_TYPES = {
     "kickoff", "goal", "shot", "shot_on_target", "corner", "foul",
@@ -36,7 +46,7 @@ class RegisterIn(BaseModel):
     @field_validator("display_name")
     @classmethod
     def check_display_name(cls, v: str) -> str:
-        v = v.strip()
+        v = _no_nul(v.strip())
         if not 1 <= len(v) <= 40:
             raise ValueError("display_name must be 1-40 characters after stripping")
         return v
@@ -73,16 +83,21 @@ class MetaIn(BaseModel):
     @field_validator("slug")
     @classmethod
     def check_slug(cls, v: str) -> str:
-        if not SLUG_RE.match(v):
+        if not SLUG_RE.fullmatch(v):
             raise ValueError("slug must match ^[a-z0-9-]{1,64}$")
         return v
 
     @field_validator("home_color", "away_color")
     @classmethod
     def check_color(cls, v: str) -> str:
-        if not COLOR_RE.match(v):
+        if not COLOR_RE.fullmatch(v):
             raise ValueError("color must be #RRGGBB")
         return v
+
+    @field_validator("title", "home_team", "away_team", "competition")
+    @classmethod
+    def check_text(cls, v: str) -> str:
+        return _no_nul(v)
 
     @field_validator("duration_s", "price_cents")
     @classmethod
@@ -114,6 +129,18 @@ class EventIn(BaseModel):
             raise ValueError(f"unknown event type {v!r}")
         return v
 
+    @field_validator("player")
+    @classmethod
+    def check_player(cls, v: str | None) -> str | None:
+        return None if v is None else _no_nul(v)
+
+    @field_validator("detail")
+    @classmethod
+    def check_detail(cls, v: dict) -> dict:
+        if "\\u0000" in json.dumps(v):  # jsonb rejects \u0000 too
+            raise ValueError("NUL characters are not allowed")
+        return v
+
     @model_validator(mode="after")
     def check_team_and_detail(self):
         if self.type in TEAM_REQUIRED and self.team is None:
@@ -142,6 +169,13 @@ class MatchReadyIn(BaseModel):
 class ExtendItem(BaseModel):
     match_id: int
     starts_at: datetime
+
+    @field_validator("starts_at")
+    @classmethod
+    def check_range(cls, v: datetime) -> datetime:
+        if not MIN_YEAR <= v.year <= MAX_YEAR:
+            raise ValueError(f"starts_at must be within years {MIN_YEAR}-{MAX_YEAR}")
+        return v
 
 
 class ExtendIn(BaseModel):

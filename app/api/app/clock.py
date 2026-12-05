@@ -16,9 +16,12 @@ def get_now(request: Request) -> datetime:
     header = request.headers.get("x-test-now")
     if config.TEST_MODE and header:
         try:
-            return parse_dt(header).astimezone(timezone.utc)
-        except ValueError:
+            now = parse_dt(header).astimezone(timezone.utc)
+        except (ValueError, OverflowError):
             raise HTTPException(422, "invalid X-Test-Now")
+        if not 2000 <= now.year <= 2100:  # spec C15
+            raise HTTPException(422, "X-Test-Now must be within years 2000-2100")
+        return now
     return datetime.now(timezone.utc)
 
 
