@@ -76,13 +76,13 @@ EOF
     ;;
   interrupt)
     [ -n "${2:-}" ] || { echo "usage: $0 interrupt <broadcast_id>"; exit 2; }
-    curl -sS -X POST -H "X-Internal-Secret: $SECRET" "$BASE/api/internal/broadcasts/$2/interrupted"; echo
+    curl -sS -X POST --data "" -H "X-Internal-Secret: $SECRET" "$BASE/api/internal/broadcasts/$2/interrupted"; echo
     ;;
   security)
     [ -n "${2:-}" ] || { echo "usage: $0 security <broadcast_id>"; exit 2; }
     echo "unsigned playlist  : $(curl -s -o /dev/null -w '%{http_code}' "$BASE/live/$2/index.m3u8")  (expect 403)"
     echo "forged signature   : $(curl -s -o /dev/null -w '%{http_code}' "$BASE/live/$2/index.m3u8?md5=AAAAAAAAAAAAAAAAAAAAAA&expires=4102444800")  (expect 403)"
-    echo "token, no login    : $(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/watch/$2/token")  (expect 401)"
+    echo "token, no login    : $(curl -s -o /dev/null -w '%{http_code}' -X POST --data "" "$BASE/api/watch/$2/token")  (expect 401)"
     echo "/api/docs          : $(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/docs")  (expect 404, docs are test-mode only)"
     ;;
   *)

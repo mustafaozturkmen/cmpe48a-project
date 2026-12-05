@@ -22,5 +22,5 @@ else
       [ -n "$SECRET" ] || SECRET="$("$ROOT/scripts/tf.sh" output -raw internal_secret)" ;;
   esac
 fi
-curl -fsS -X POST -H "X-Internal-Secret: $SECRET" "${BASE%/}/api/internal/broadcasts/start-now"
+curl -fsS -X POST --data "" -H "X-Internal-Secret: $SECRET" "${BASE%/}/api/internal/broadcasts/start-now"
 echo
