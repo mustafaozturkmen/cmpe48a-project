@@ -312,3 +312,4 @@ first and independently; if the api is unreachable or returns 5xx the function r
   Terraform uploads `app/origin/{agent.py,requirements.txt}` to `gs://<media bucket>/deploy/origin/`; the startup
   script installs them into a venv and runs the systemd unit `ninetyplus-origin` (env in `/etc/ninetyplus/origin.env`,
   `INTERNAL_SECRET` from instance metadata `internal-secret`, `API_BASE_URL` = the Ingress IP).
+- **video-edge signs segment lines:** the edge rewrites every `.ts` line of a playlist to `seg_N.ts?md5=…&expires=…` (same token as the playlist request), so any player that resolves segments relative to the playlist (hls.js, Safari native) stays signed.

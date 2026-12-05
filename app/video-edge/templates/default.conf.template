@@ -13,6 +13,10 @@ server {
     if ($secure_link = "")  { return 403; }
     if ($secure_link = "0") { return 410; }
 
+    # Keep the token before the rewrite below clears the query string.
+    set $tok_md5 $arg_md5;
+    set $tok_expires $arg_expires;
+
     # Cache key without md5/expires so all viewers share segments.
     proxy_cache hls;
     proxy_cache_key "$bid/$file";
@@ -31,6 +35,13 @@ server {
     rewrite ^ /live/$bid/$file? break;
     proxy_pass ${ORIGIN_URL};
     proxy_set_header Host $host;
+
+    # Playlists list plain segment names; a player resolves them relative to the playlist and drops
+    # the query, so sign every segment line here (works with any player, incl. Safari's native HLS).
+    proxy_set_header Accept-Encoding "";
+    sub_filter_types application/vnd.apple.mpegurl application/x-mpegurl audio/mpegurl;
+    sub_filter_once off;
+    sub_filter ".ts" ".ts?md5=$tok_md5&expires=$tok_expires";
   }
 
   location / { return 404; }
