@@ -151,7 +151,7 @@ function Hero({ b, onBuy }: { b: Broadcast; onBuy: () => void }) {
         <p className="hline">“{m.tagline || "Ninety minutes, no adverts, one slightly overexcited ticker."}”</p>
         <div className="hfoot">
           <div className="heat2">
-            {b.tickets_sold != null && <span>{b.tickets_sold.toLocaleString("en-US")} watching</span>}
+            {b.tickets_sold != null && <span>{b.tickets_sold.toLocaleString("en-US")} tickets sold</span>}
           </div>
           {b.has_ticket ? (
             <>
