@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# origin-vm startup: nginx serves the HLS window that the broadcast loop writes.
+# The loop itself (app/origin) is installed by the deploy script.
+set -euo pipefail
+
+if ! command -v ffmpeg >/dev/null || ! command -v nginx >/dev/null; then
+  apt-get update -q
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q nginx ffmpeg
+fi
+
+mkdir -p /var/www/hls /opt/ninetyplus/media
+echo "${media_bucket}" > /opt/ninetyplus/media_bucket
+
+cat > /etc/nginx/sites-available/default <<'NGINX'
+server {
+  listen 80 default_server;
+  location = /healthz { return 200 "ok\n"; }
+  location /live/ {
+    alias /var/www/hls/;
+    types { application/vnd.apple.mpegurl m3u8; video/mp2t ts; }
+    location ~ \.m3u8$ { add_header Cache-Control "no-cache"; }
+    location ~ \.ts$   { add_header Cache-Control "public, max-age=60"; }
+  }
+}
+NGINX
+systemctl reload nginx || systemctl restart nginx
+echo "origin-vm ready"

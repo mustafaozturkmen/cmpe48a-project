@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+project_id         = "your-project-id"
+project_number     = "123456789012"
+billing_account_id = "XXXXXX-XXXXXX-XXXXXX"
+
+usd_to_billing_rate      = 51.0   # 1 USD in TRY
+credit_remaining_billing = 9000   # TRY, from Console > Billing > Credits
+budget_start_date        = { year = 2026, month = 12, day = 5 }
+
+enable_locust_vm = false

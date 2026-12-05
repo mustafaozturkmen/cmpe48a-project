@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# db-vm startup: install PostgreSQL once, then make sure the app role/db exist. Idempotent.
+set -euo pipefail
+MD=http://metadata.google.internal/computeMetadata/v1/instance
+DB_PASSWORD=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/attributes/db-password")
+PRIVATE_IP=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/network-interfaces/0/ip")
+
+if ! command -v psql >/dev/null; then
+  apt-get update -q
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q postgresql
+fi
+
+PGVER=$(ls /etc/postgresql | sort -V | tail -1)
+CONF=/etc/postgresql/$PGVER/main
+
+# Listen on localhost + private IP only; allow the GKE pod range with a password.
+sed -i "s/^#\?listen_addresses.*/listen_addresses = 'localhost,$PRIVATE_IP'/" $CONF/postgresql.conf
+grep -q "${pods_cidr}" $CONF/pg_hba.conf || \
+  echo "host  ${db_name}  ${db_user}  ${pods_cidr}  scram-sha-256" >> $CONF/pg_hba.conf
+systemctl restart postgresql
+
+sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
+DO \$\$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${db_user}') THEN
+    CREATE ROLE ${db_user} LOGIN;
+  END IF;
+END \$\$;
+ALTER ROLE ${db_user} WITH PASSWORD '$DB_PASSWORD';
+SQL
+sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='${db_name}'" | grep -q 1 || \
+  sudo -u postgres createdb -O ${db_user} ${db_name}
+echo "db-vm ready"

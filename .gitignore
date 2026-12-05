@@ -36,3 +36,5 @@ dist/
 .DS_Store
 .idea/
 .vscode/
+.build/
+infra/terraform/backend.hcl
