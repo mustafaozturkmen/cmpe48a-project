@@ -1,7 +1,7 @@
 """Request bodies. Responses are built by serializers.py (to control the datetime format)."""
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, field_validator, model_validator
@@ -137,7 +137,11 @@ class EventIn(BaseModel):
     @field_validator("detail")
     @classmethod
     def check_detail(cls, v: dict) -> dict:
-        if "\\u0000" in json.dumps(v):  # jsonb rejects \u0000 too
+        try:
+            dumped = json.dumps(v, allow_nan=False)  # NaN/Infinity aren't valid JSON for jsonb
+        except ValueError:
+            raise ValueError("detail must not contain NaN or Infinity")
+        if "\\u0000" in dumped:  # jsonb rejects \u0000 too
             raise ValueError("NUL characters are not allowed")
         return v
 
@@ -173,7 +177,11 @@ class ExtendItem(BaseModel):
     @field_validator("starts_at")
     @classmethod
     def check_range(cls, v: datetime) -> datetime:
-        if not MIN_YEAR <= v.year <= MAX_YEAR:
+        try:
+            year = v.astimezone(timezone.utc).year if v.tzinfo else v.year  # naive means UTC
+        except OverflowError:
+            year = v.year
+        if not MIN_YEAR <= year <= MAX_YEAR:
             raise ValueError(f"starts_at must be within years {MIN_YEAR}-{MAX_YEAR}")
         return v
 
