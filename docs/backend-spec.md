@@ -1,0 +1,216 @@
+# 90+ Backend Specification (contract)
+
+This document is the **single source of truth** for the backend. The implementation, the tests and the
+local stack are written by different people from this spec alone. If something is not specified here,
+choose the simplest behaviour and write it down in your report. Do not silently invent extra API surface.
+
+90+ is a pay-per-view "live" football channel. Uploaded match videos are re-broadcast as **broadcasts**
+(one playback of one match, starting at a given time). Users buy a ticket **per broadcast** and get a
+time-limited signed URL for the HLS stream. A live-stats service returns score/stats/events for "now".
+
+---
+
+## 1. Services, ports, ownership
+
+| Service | Path in repo | Port (container) | Tech |
+|---|---|---|---|
+| api | `app/api/` | 8000 | Python 3.12, FastAPI, SQLAlchemy 2, psycopg 3, PyJWT, passlib/bcrypt or argon2 |
+| live-stats | `app/live-stats/` | 8001 | Python 3.12, FastAPI, SQLAlchemy 2, psycopg 3 |
+| broadcast-scheduler function | `functions/broadcast-scheduler/` | 8091 locally | functions-framework (HTTP) |
+| on-match-upload function | `functions/on-match-upload/` | 8090 locally | functions-framework (CloudEvent) |
+| PostgreSQL | db-vm / `postgres:16` | 5432 | |
+| video-edge (nginx) | `app/video-edge/` | 8081 | nginx `secure_link` |
+| origin (agent + nginx) | `app/origin/` | 8082 | Python + ffmpeg + nginx |
+| frontend | `app/frontend/` | 3000 | React |
+| gateway (local only) | `local/gateway/` | 8080 (host) | nginx, same paths as the GKE Ingress |
+
+Public paths (gateway / Ingress): `/` → frontend, `/api/` → api, `/stats/` → live-stats, `/live/` → video-edge.
+
+Each Python service has a `Dockerfile` (base `python:3.12-slim`, runs `uvicorn` on its port) and a
+`requirements.txt` with pinned major versions.
+
+## 2. Environment variables
+
+**api**
+| Var | Meaning | Default |
+|---|---|---|
+| `DATABASE_URL` | SQLAlchemy URL, e.g. `postgresql+psycopg://ninetyplus:pw@postgres:5432/ninetyplus` | required |
+| `JWT_SECRET` | HS256 key for user JWTs | required |
+| `WATCH_TOKEN_SECRET` | key for signed stream URLs (shared with video-edge) | required |
+| `INTERNAL_SECRET` | value of the `X-Internal-Secret` header for internal endpoints | required |
+| `TOKEN_GRACE_S` | seconds a watch URL stays valid after the broadcast ends | `60` |
+| `JWT_TTL_S` | user JWT lifetime | `86400` |
+| `NINETYPLUS_TEST_MODE` | `1` enables the test hooks in §9 | `0` |
+
+**live-stats**: `DATABASE_URL`, `CACHE_TTL_S` (default `2`), `NINETYPLUS_TEST_MODE`.
+
+**functions**: `API_BASE_URL` (e.g. `http://api:8000`), `INTERNAL_SECRET`; scheduler also `PROJECT_ID`,
+`ZONE`, `ORIGIN_VM` (if `ORIGIN_VM` is empty the VM watchdog is skipped, which is the local case);
+on-match-upload uses the Cloud Storage client (honours `STORAGE_EMULATOR_HOST` for fake-gcs locally).
+
+## 3. Time
+
+All timestamps are UTC, ISO-8601 with offset in JSON (e.g. `2026-12-06T10:00:00+00:00`).
+Both services obtain "now" from one function. **In test mode** (`NINETYPLUS_TEST_MODE=1`) a request header
+`X-Test-Now: <ISO-8601>` overrides "now" for that request only. Without test mode the header is ignored.
+
+## 4. Data model (PostgreSQL; the api creates the schema on startup with `create_all`)
+
+| Table | Columns |
+|---|---|
+| `users` | `id` serial PK, `email` text unique (stored lower-cased), `password_hash`, `display_name`, `created_at` |
+| `matches` | `id` PK, `slug` unique, `title`, `home_team`, `away_team`, `home_color`, `away_color` (`#RRGGBB`), `competition`, `duration_s` int > 0, `price_cents` int > 0, `status` (`pending`/`ready`), `created_at` |
+| `match_events` | `id` PK, `match_id` FK, `video_t` float (s from video start), `minute` int, `type`, `team` (`home`/`away`/null), `player` text null, `detail` jsonb |
+| `broadcasts` | `id` PK, `match_id` FK, `price_cents`, `starts_at`, `ends_at` (= `starts_at + duration_s`), `created_by` (`scheduler`/`start-now`), `started_at` null, `finished_at` null, `created_at` |
+| `tickets` | `id` PK, `user_id` FK, `broadcast_id` FK, `price_cents`, `created_at`, unique(`user_id`,`broadcast_id`) |
+
+**Broadcast status is derived from time**, never stored: `scheduled` if now < starts_at, `live` if
+starts_at ≤ now < ends_at, `finished` if now ≥ ends_at. (`started_at`/`finished_at` are informational,
+reported by the origin.)
+
+Event `type` ∈ `kickoff, goal, shot, shot_on_target, corner, foul, yellow, red, sub, half_time, full_time, possession`.
+`team` is required for `goal, shot, shot_on_target, corner, foul, yellow, red, sub`, must be null for
+`kickoff, half_time, full_time, possession`. `possession` carries `detail: {"home": <0..100>}` (away = 100 − home).
+
+## 5. Media files (bucket / fake-gcs layout, produced by `data/` scripts)
+
+```
+matches/<slug>/video.mp4
+matches/<slug>/events.json   # list of events, format below
+matches/<slug>/meta.json     # uploaded LAST; triggers on-match-upload
+```
+`meta.json`: `{"slug","title","home_team","away_team","home_color","away_color","competition","duration_s","price_cents"}`
+`events.json`: `[{"video_t": 12.5, "minute": 9, "type": "shot", "team": "home", "player": "A. Name", "detail": {}} , ...]`
+
+## 6. Public API (api service). Errors are JSON `{"detail": "<code or message>"}`.
+
+Auth: `Authorization: Bearer <jwt>`. Missing/invalid/expired → **401**.
+
+### Auth
+- `POST /api/auth/register` `{email, password, display_name}` → **201** `{id, email, display_name}`.
+  Email must be valid; password ≥ 8 chars; display_name 1–40 chars → else **422**. Duplicate email (case-insensitive) → **409** `email_taken`.
+- `POST /api/auth/login` `{email, password}` → **200** `{access_token, token_type: "bearer", expires_in}`; wrong email or password → **401** `invalid_credentials` (same message for both).
+- `GET /api/me` → **200** `{id, email, display_name}`.
+
+### Catalog
+- `GET /api/matches` → **200** list of ready matches `Match = {id, slug, title, home_team, away_team, home_color, away_color, competition, duration_s, price_cents}`, ordered by id.
+- `GET /api/matches/{id}` → **200** `Match`; unknown or not ready → **404**.
+
+### Schedule
+- `GET /api/schedule` (auth optional) → **200**
+  `{now, live: [Broadcast], upcoming: [Broadcast]}`
+  - `live`: status live, ordered by `starts_at`.
+  - `upcoming`: status scheduled, ordered by `starts_at`: **all** with `starts_at ≤ now + 20 min`; if that is fewer
+    than 3, add the next ones (by `starts_at`) until there are 3 or none are left.
+  - `Broadcast = {id, match: Match, price_cents, starts_at, ends_at, status, has_ticket}`;
+    `has_ticket` is false for anonymous requests.
+
+### Purchase
+- `POST /api/broadcasts/{id}/purchase` (auth) `{card_number}` — fake checkout, nothing stored about the card.
+  `card_number` = 12–19 digits (spaces allowed and stripped) → else **422**.
+  → **201** `Ticket = {id, broadcast_id, price_cents, created_at}` (price copied from the broadcast).
+  Unknown broadcast → **404**; finished → **410** `broadcast_finished`; already owned → **409** `already_owned`.
+  Buying while scheduled or live is allowed.
+- `GET /api/me/tickets` (auth) → **200** list of `{ticket: Ticket, broadcast: Broadcast}` newest first.
+
+### Watch
+- `POST /api/watch/{broadcast_id}/token` (auth) → **200** `{url, expires}`
+  - unknown → **404**; no ticket → **403** `no_ticket`; finished → **410** `broadcast_finished`;
+    more than 30 s before `starts_at` → **409** `not_started`.
+  - `expires` = unix seconds of `ends_at + TOKEN_GRACE_S` (int).
+  - `url` = `/live/{broadcast_id}/index.m3u8?md5={token}&expires={expires}`
+  - `token` = base64url **without padding** of the binary MD5 of the string
+    `"{expires}/live/{broadcast_id}/ {WATCH_TOKEN_SECRET}"` (note the single space before the secret).
+    This matches nginx `secure_link_md5 "$secure_link_expires/live/$bid/ $secret"`.
+
+### Health
+- `GET /healthz` → **200** `{"status":"ok"}` (also reachable as `/api/healthz`).
+
+## 7. Internal API (api service)
+Header `X-Internal-Secret: <INTERNAL_SECRET>` required; missing/wrong → **401**.
+
+- `POST /api/internal/match-ready` `{meta: <meta.json>, events: [<event>]}` → **200** `{match_id, events: <count>}`.
+  Upsert by `slug` (re-upload replaces fields and **replaces** all events), sets status `ready`.
+  Validation → **422**: `duration_s > 0`, `price_cents > 0`, colors `#RRGGBB`, slug `^[a-z0-9-]{1,64}$`,
+  each event: `0 ≤ video_t ≤ duration_s`, `minute` 0–130, valid `type`, `team` rule of §4, possession home 0–100.
+- `GET /api/internal/schedule/state` → **200**
+  `{now, matches: [{id, slug, duration_s}] (ready only), broadcasts: [{id, match_id, starts_at, ends_at, created_by}]}`
+  where broadcasts = all with `ends_at > now − 1 h`, ordered by `starts_at`.
+- `POST /api/internal/schedule/extend` `{broadcasts: [{match_id, starts_at}]}` → **200**
+  `{created: [{id, match_id, starts_at, ends_at}], rejected: [{index, reason}]}`. Items are checked in order;
+  accepted items count for later items. Reject reasons: `unknown_match` (missing or not ready),
+  `in_past` (`starts_at < now − 60 s`), `over_capacity` (more than 3 broadcasts would overlap at any instant
+  of its interval). `created_by = "scheduler"`, `price_cents` copied from the match.
+- `GET /api/internal/broadcasts/upcoming` → **200** list of `{id, match_id, slug, starts_at, ends_at, duration_s}`
+  for broadcasts with `ends_at > now` and `starts_at ≤ now + 10 min`, ordered by `starts_at` (origin agent).
+- `POST /api/internal/broadcasts/{id}/started` and `.../finished` → **200** `{id, started_at|finished_at}`;
+  idempotent (first time wins); unknown → **404**.
+- `POST /api/internal/broadcasts/start-now` → **201** `{created: [Broadcast]}`: creates **2** broadcasts with
+  `starts_at = now` using distinct random ready matches, preferring matches not among the last 2 broadcasts
+  (by `starts_at`). If only 1 ready match exists, create 1. If none → **409** `no_ready_matches`.
+  Ignores the capacity cap (it is a test/demo tool). `created_by = "start-now"`.
+
+## 8. live-stats service
+- `GET /stats/broadcasts/{id}` → **200**, unknown broadcast → **404**:
+```json
+{
+  "broadcast_id": 1, "status": "live", "elapsed_s": 37.0, "duration_s": 90, "minute": 37,
+  "match": {"id": 1, "title": "...", "home_team": "...", "away_team": "...", "home_color": "#...", "away_color": "#..."},
+  "score": {"home": 1, "away": 0},
+  "stats": {"possession": {"home": 55, "away": 45},
+            "shots": {"home": 3, "away": 1}, "shots_on_target": {...}, "corners": {...},
+            "fouls": {...}, "yellow": {...}, "red": {...}},
+  "events": [{"video_t": 12.5, "minute": 9, "type": "goal", "team": "home", "player": "...", "detail": {}}]
+}
+```
+  - `elapsed_s` = clamp(now − starts_at, 0, duration_s). scheduled → 0; finished → duration_s.
+  - `minute` = floor(elapsed_s / duration_s × 90), clamped 0–90.
+  - Only events with `video_t ≤ elapsed_s` count. `events` excludes `possession`, ordered by `video_t`.
+  - `score` = count of `goal` per team. `shots` = shot + shot_on_target + goal; `shots_on_target` = shot_on_target + goal;
+    `corners`, `fouls`, `yellow`, `red` = counts of that type.
+  - `possession` = latest `possession` event ≤ elapsed; none → 50/50.
+  - Response header `Cache-Control: public, max-age=<CACHE_TTL_S>`; responses may be cached in memory for `CACHE_TTL_S`.
+- `GET /stats/healthz` → **200** `{"status":"ok"}`.
+
+## 9. Test hooks (only when `NINETYPLUS_TEST_MODE=1`; otherwise **404**)
+- `X-Test-Now` header (see §3) on any endpoint of api and live-stats.
+- `POST /api/internal/test/reset` (needs `X-Internal-Secret`) → **200**; truncates all tables.
+
+## 10. Scheduler algorithm (`functions/broadcast-scheduler/scheduler.py`)
+Pure, deterministic given `rng`:
+```python
+def plan_broadcasts(now: datetime, matches: list[dict], broadcasts: list[dict], rng: random.Random,
+                    horizon_s=1800, gap_range_s=(60, 300), max_concurrent=3,
+                    min_upcoming=3, upcoming_window_s=1200) -> list[dict]:
+    # matches: [{"id", "duration_s"}]; broadcasts: [{"match_id", "starts_at", "ends_at"}] (existing)
+    # returns NEW broadcasts: [{"match_id", "starts_at"}] sorted by starts_at
+```
+Rules (existing + new broadcasts together):
+1. No ready matches → `[]`.
+2. **Coverage**: from `now` to the last planned end, at least 1 broadcast is live at every instant. If nothing is
+   live at `now`, the first new broadcast starts at `now`.
+3. **Gap**: each new start = previous start + uniform random in `gap_range_s`; if that would leave a moment with
+   nothing live, start instead at the moment the last live broadcast ends (coverage wins).
+4. **Capacity**: never more than `max_concurrent` live at any instant; if a start would exceed it, move it to the
+   moment one ends.
+5. **Horizon**: keep adding until the latest start ≥ `now + horizon_s` **and** there are at least `min_upcoming`
+   broadcasts starting after `now` (the latter may go beyond the horizon).
+6. **Repeats**: the match must not be one of the last 2 picks (ordered by starts_at, existing included) when ≥ 3
+   matches are ready; with exactly 2 ready, not the last 1; with 1 ready, no restriction. Random among allowed.
+`main.py` (`broadcast_tick`): GET state → `plan_broadcasts(...)` → POST extend; then, if `ORIGIN_VM` is set, start
+that VM when its status is TERMINATED/STOPPED. Returns 200 with `{created, rejected}` counts.
+
+## 11. on-match-upload (`functions/on-match-upload/main.py`)
+CloudEvent `google.cloud.storage.object.v1.finalized`. Only acts on object names matching
+`^matches/([a-z0-9-]+)/meta\.json$`; everything else is ignored (log + return). Reads `meta.json` and
+`events.json` from the same bucket/prefix and POSTs them to `/api/internal/match-ready` with the secret header.
+Missing `events.json` → posts `events: []`.
+
+## 12. Tests (owned by the test author; written from this spec only)
+- Location: `tests/backend/` (pytest). Runner: `scripts/test-backend.sh` starts `tests/docker-compose.test.yml`
+  (postgres + api + live-stats built from `app/api` and `app/live-stats`, test mode on, fixed secrets), waits for
+  health, runs pytest in a local venv, tears down.
+- Black-box over HTTP (`API_URL` default `http://localhost:18000`, `STATS_URL` default `http://localhost:18001`,
+  `INTERNAL_SECRET` default `test-internal-secret`, `WATCH_TOKEN_SECRET` default `test-watch-secret`).
+- Unit tests may import `functions/broadcast-scheduler/scheduler.py` (`plan_broadcasts`) directly.
+- Use `/api/internal/test/reset` and `X-Test-Now` for isolation and time control.
