@@ -244,8 +244,12 @@ def basic(api, vids, tmp_path_factory):
             if good.status_code == 200 and segments(good.text):
                 seg = c.get(f"/live/{a['id']}/{segments(good.text)[-1]}",
                             params={"md5": sign(a["id"], exp), "expires": exp}).status_code
+            # A player resolves segment lines relative to the playlist URL, without our params.
+            relative = None
+            if good.status_code == 200 and segments(good.text):
+                relative = c.get(str(httpx.URL(f"{EDGE_URL}/live/{a['id']}/").join(segments(good.text)[-1]))).status_code
             extra["edge"] = {
-                "good": good.status_code, "good_body": good.text[:2000], "segment": seg,
+                "good": good.status_code, "good_body": good.text[:2000], "segment": seg, "relative": relative,
                 "unsigned": c.get(f"/live/{a['id']}/index.m3u8").status_code,
                 "bad_md5": c.get(f"/live/{a['id']}/index.m3u8",
                                  params={"md5": sign(a["id"], exp + 1), "expires": exp}).status_code,

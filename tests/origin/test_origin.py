@@ -99,6 +99,13 @@ def test_edge_signed_url(basic):
     assert e["segment"] == 200, e
 
 
+def test_edge_signs_segment_lines(basic):
+    e = basic["extra"]["edge"]
+    seg_lines = [l for l in e["good_body"].splitlines() if l and not l.startswith("#")]
+    assert seg_lines and all("md5=" in l and "expires=" in l for l in seg_lines), seg_lines
+    assert e["relative"] == 200, e
+
+
 def test_edge_rejects_bad_signatures(basic):
     e = basic["extra"]["edge"]
     assert e["unsigned"] == 403
