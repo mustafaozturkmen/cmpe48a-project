@@ -1,7 +1,8 @@
 """90+ broadcast-scheduler (HTTP, called every 5 minutes by Cloud Scheduler).
 
 1. GET the schedule state from the api, plan new broadcasts, POST them to the api.
-2. If ORIGIN_VM is set, start that VM when it is TERMINATED/STOPPED (watchdog; skipped locally).
+2. If ORIGIN_VM is set, start/resume that VM when it is TERMINATED/STOPPED/SUSPENDED (watchdog; skipped
+   locally). The watchdog runs first and independently of the api (spec C16).
 """
 import json
 import os
@@ -56,15 +57,22 @@ def _origin_watchdog() -> str | None:
     if status in ("TERMINATED", "STOPPED"):
         client.start(project=project, zone=zone, instance=vm)
         return f"started (was {status})"
+    if status == "SUSPENDED":
+        client.resume(project=project, zone=zone, instance=vm)
+        return "resumed (was SUSPENDED)"
     return status
 
 
 @functions_framework.http
 def broadcast_tick(request):
-    counts = _extend_schedule()
     try:
         origin = _origin_watchdog()
-    except Exception as exc:  # noqa: BLE001 - the schedule was extended; don't fail the tick for this
+    except Exception as exc:  # noqa: BLE001 - never let the watchdog block scheduling
         origin = f"error: {exc}"
-    print(json.dumps({"event": "broadcast_tick", **counts, "origin_vm": origin}))
-    return (json.dumps(counts), 200, {"Content-Type": "application/json"})
+
+    try:
+        body, status = _extend_schedule(), 200
+    except requests.RequestException as exc:  # api unreachable, timed out or returned an error status
+        body, status = {"error": f"api: {exc.__class__.__name__}: {exc}"}, 502
+    print(json.dumps({"event": "broadcast_tick", "status": status, **body, "origin_vm": origin}))
+    return (json.dumps(body), status, {"Content-Type": "application/json"})

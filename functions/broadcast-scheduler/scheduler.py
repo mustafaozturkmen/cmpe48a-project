@@ -15,6 +15,8 @@ def plan_broadcasts(now: datetime, matches: list[dict], broadcasts: list[dict], 
 
     matches: [{"id", "duration_s"}] (ready ones); broadcasts: [{"match_id", "starts_at", "ends_at"}] (existing).
     """
+    if max_concurrent < 1:
+        raise ValueError("max_concurrent must be >= 1")
     if not matches:
         return []
     durations = {m["id"]: timedelta(seconds=m["duration_s"]) for m in matches}
@@ -37,9 +39,12 @@ def plan_broadcasts(now: datetime, matches: list[dict], broadcasts: list[dict], 
 
         if hole is not None:
             # Nothing live at `hole` (rule 2 when hole == now): start a broadcast right there.
+            # Priorities (spec C14): capacity > coverage > repeat, so repeat-disallowed matches are the fallback.
             allowed = _allowed(slots, hole, match_ids)
             rng.shuffle(allowed)
-            for match_id in allowed:
+            fallback = [m for m in match_ids if m not in allowed]
+            rng.shuffle(fallback)
+            for match_id in allowed + fallback:
                 end = hole + durations[match_id]
                 if _peak(slots, hole, end) < max_concurrent:
                     slots.append((hole, end, match_id))
