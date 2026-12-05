@@ -219,8 +219,9 @@ Missing `events.json` → posts `events: []`.
 
 ## 13. Clarifications (added after edge-case review; these override anything above)
 
-**C1 Caching in tests.** The live-stats cache key includes the effective "now" (to the second) and the broadcast id.
-The test compose sets `CACHE_TTL_S=0` (no caching).
+**C1 Caching.** live-stats caches the **DB data** of a broadcast (broadcast row, match, events) per broadcast id for
+`CACHE_TTL_S`, and always computes the response for the effective "now" (so `X-Test-Now` and the minute stay exact).
+The cache is bounded (e.g. LRU of a few hundred broadcasts). The test compose sets `CACHE_TTL_S=0` (no caching).
 
 **C2 Clocks.** Stored timestamps (`created_at`, `started_at`, `finished_at`) use the effective now (so `X-Test-Now`
 applies). JWT `iat`/`exp` use the **real** clock. The test compose uses `JWT_SECRET=test-jwt-secret`, so tests may
@@ -271,3 +272,18 @@ matches, preferring ones not in that set; if fewer than 2 such matches exist, fi
 **C12 minute.** `minute = floor(elapsed_s * 90 / duration_s)` clamped 0–90 (multiply before dividing).
 
 **C13 Test-mode-off behaviour** (`X-Test-Now` ignored, reset → 404) is not covered by the automated suite.
+
+**C14 Planner priorities.** When rules conflict: capacity > coverage > repeat > gap. While filling a hole, if no
+repeat-allowed match fits, a repeat-disallowed match may be used (coverage beats repeat). A hole that cannot be filled
+without exceeding capacity is left empty. `max_concurrent < 1` → `ValueError`.
+
+**C15 Input ranges.** Regex checks use full-string matching (a trailing newline is invalid). `starts_at` in extend and
+the `X-Test-Now` value must be within years 2000–2100 → else 422. Over-long strings for DB columns → 422, never 500.
+
+**C16 Robustness.** Concurrent match-ready calls for the same new slug must all succeed (200) and leave one match.
+on-match-upload: invalid JSON in meta/events → log and skip (no retry); `meta.slug` must equal the slug in the object
+path, else skip; api 5xx or connection error → raise (the trigger retries). broadcast_tick: the origin-VM watchdog runs
+first and independently; if the api is unreachable or returns 5xx the function returns **502** with
+`{"error": "..."}`; a VM in `TERMINATED`, `STOPPED` or `SUSPENDED` state is started/resumed.
+
+**C17 DB connections.** Each api/live-stats process uses a small pool (`pool_size=5, max_overflow=5, pool_timeout=10`).
