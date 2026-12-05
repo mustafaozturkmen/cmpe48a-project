@@ -59,7 +59,7 @@ resource "google_compute_firewall" "allow_pods_to_origin" {
 
   allow {
     protocol = "tcp"
-    ports    = ["80"]
+    ports    = ["8082"]
   }
 }
 

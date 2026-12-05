@@ -73,7 +73,7 @@ resource "google_compute_disk" "origin" {
 
 resource "google_compute_instance" "origin" {
   name         = "${local.p}-origin-vm"
-  description  = "Fake-live origin: loops the match videos into HLS"
+  description  = "Fake-live origin: ffmpeg HLS per broadcast (origin agent)"
   machine_type = var.origin_machine_type
   zone         = var.zone
   tags         = [local.tag_origin]
@@ -98,7 +98,11 @@ resource "google_compute_instance" "origin" {
     enable-oslogin = "TRUE"
     startup-script = templatefile("${path.module}/templates/origin-startup.sh.tftpl", {
       media_bucket = google_storage_bucket.media.name
+      api_base_url = "http://${google_compute_global_address.ingress.address}"
     })
+    internal-secret = random_password.internal.result
+    # Changes when the agent code changes, so a code update is visible in the plan.
+    origin-agent-md5 = google_storage_bucket_object.origin_agent["agent.py"].md5hash
   }
 
   labels = {
@@ -154,4 +158,12 @@ resource "google_compute_instance" "locust" {
     component      = "locust"
     stop-on-budget = "true"
   }
+}
+
+# Origin agent code, installed by origin-startup.sh.tftpl at boot (deploy/ is ignored by on-match-upload).
+resource "google_storage_bucket_object" "origin_agent" {
+  for_each = toset(["agent.py", "requirements.txt"])
+  name     = "deploy/origin/${each.key}"
+  bucket   = google_storage_bucket.media.name
+  source   = "${path.module}/../../app/origin/${each.key}"
 }

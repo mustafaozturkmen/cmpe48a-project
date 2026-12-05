@@ -1,19 +1,64 @@
 #!/usr/bin/env bash
-# origin-vm startup: nginx serves the HLS window that the broadcast loop writes.
-# The loop itself (app/origin) is installed by the deploy script.
+# origin-vm startup: installs the origin agent (app/origin/agent.py) as the systemd service
+# ninetyplus-origin and nginx on 8082 serving the HLS it writes. Runs on every boot.
+# The agent code is shipped by Terraform to gs://${media_bucket}/deploy/origin/ (agent.py, requirements.txt);
+# to redeploy after a code change: terraform apply, then `sudo google_metadata_script_runner startup` (or reboot).
 set -euo pipefail
+MD=http://metadata.google.internal/computeMetadata/v1/instance
+APP=/opt/ninetyplus/origin
 
-if ! command -v ffmpeg >/dev/null || ! command -v nginx >/dev/null; then
+if ! command -v ffmpeg >/dev/null || ! command -v nginx >/dev/null || ! dpkg -s python3-venv >/dev/null 2>&1; then
   apt-get update -q
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q nginx ffmpeg
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q nginx ffmpeg python3-venv
 fi
 
-mkdir -p /var/www/hls /opt/ninetyplus/media
+mkdir -p /var/www/hls /var/cache/ninetyplus "$APP" /etc/ninetyplus
 echo "${media_bucket}" > /opt/ninetyplus/media_bucket
+
+# ---- agent code from the media bucket (VM service account has objectViewer on it)
+TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/service-accounts/default/token" | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+for f in agent.py requirements.txt; do
+  curl -sf -H "Authorization: Bearer $TOKEN" -o "$APP/$f.new" \
+    "https://storage.googleapis.com/storage/v1/b/${media_bucket}/o/deploy%2Forigin%2F$f?alt=media"
+  mv "$APP/$f.new" "$APP/$f"
+done
+[ -x "$APP/venv/bin/python" ] || python3 -m venv "$APP/venv"
+"$APP/venv/bin/pip" install -q -r "$APP/requirements.txt"
+
+# ---- environment (secret from instance metadata, file readable by root only)
+INTERNAL_SECRET=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/attributes/internal-secret")
+umask 077
+cat > /etc/ninetyplus/origin.env <<ENV
+API_BASE_URL=${api_base_url}
+INTERNAL_SECRET=$INTERNAL_SECRET
+MEDIA_BUCKET=${media_bucket}
+HLS_ROOT=/var/www/hls
+CACHE_DIR=/var/cache/ninetyplus
+POLL_INTERVAL_S=5
+HLS_RETENTION_S=600
+ENV
+umask 022
+
+cat > /etc/systemd/system/ninetyplus-origin.service <<'UNIT'
+[Unit]
+Description=90+ origin agent (ffmpeg HLS per broadcast)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/ninetyplus/origin.env
+ExecStart=/opt/ninetyplus/origin/venv/bin/python -u /opt/ninetyplus/origin/agent.py
+Restart=always
+RestartSec=3
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target
+UNIT
 
 cat > /etc/nginx/sites-available/default <<'NGINX'
 server {
-  listen 80 default_server;
+  listen 8082 default_server;
   location = /healthz { return 200 "ok\n"; }
   location /live/ {
     alias /var/www/hls/;
@@ -23,5 +68,8 @@ server {
   }
 }
 NGINX
+systemctl daemon-reload
+systemctl enable nginx ninetyplus-origin
 systemctl reload nginx || systemctl restart nginx
+systemctl restart ninetyplus-origin
 echo "origin-vm ready"
