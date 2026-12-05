@@ -45,15 +45,15 @@ resource "google_cloudfunctions2_function" "on_match_upload" {
     max_instance_count    = 2
     service_account_email = local.functions["on-match-upload"].sa
     environment_variables = {
-      API_BASE_URL       = "http://${google_compute_global_address.ingress.address}"
-      MATCH_READY_SECRET = random_password.match_ready.result
+      API_BASE_URL    = "http://${google_compute_global_address.ingress.address}"
+      INTERNAL_SECRET = random_password.internal.result
     }
   }
 
   event_trigger {
     trigger_region        = var.region
     event_type            = "google.cloud.storage.object.v1.finalized"
-    retry_policy          = "RETRY_POLICY_DO_NOT_RETRY"
+    retry_policy          = "RETRY_POLICY_RETRY"
     service_account_email = google_service_account.functions.email
     event_filters {
       attribute = "bucket"
@@ -93,10 +93,11 @@ resource "google_cloudfunctions2_function" "broadcast_scheduler" {
     ingress_settings      = "ALLOW_ALL"
     service_account_email = local.functions["broadcast-scheduler"].sa
     environment_variables = {
-      API_BASE_URL = "http://${google_compute_global_address.ingress.address}"
-      PROJECT_ID   = var.project_id
-      ZONE         = var.zone
-      ORIGIN_VM    = google_compute_instance.origin.name
+      API_BASE_URL    = "http://${google_compute_global_address.ingress.address}"
+      INTERNAL_SECRET = random_password.internal.result
+      PROJECT_ID      = var.project_id
+      ZONE            = var.zone
+      ORIGIN_VM       = google_compute_instance.origin.name
     }
   }
 

@@ -15,7 +15,8 @@ resource "random_password" "watch_token" {
   special = false
 }
 
-resource "random_password" "match_ready" {
+# Shared secret for /api/internal/* (functions, origin agent, api).
+resource "random_password" "internal" {
   length  = 32
   special = false
 }

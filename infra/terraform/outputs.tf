@@ -42,7 +42,7 @@ output "watch_token_secret" {
   sensitive = true
 }
 
-output "match_ready_secret" {
-  value     = random_password.match_ready.result
+output "internal_secret" {
+  value     = random_password.internal.result
   sensitive = true
 }

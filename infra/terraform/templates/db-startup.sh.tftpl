@@ -15,6 +15,8 @@ CONF=/etc/postgresql/$PGVER/main
 
 # Listen on localhost + private IP only; allow the GKE pod range with a password.
 sed -i "s/^#\?listen_addresses.*/listen_addresses = 'localhost,$PRIVATE_IP'/" $CONF/postgresql.conf
+# Up to ~12 api/live-stats pods x 10 connections each (+ headroom).
+sed -i "s/^#\?max_connections.*/max_connections = 200/" $CONF/postgresql.conf
 grep -q "${pods_cidr}" $CONF/pg_hba.conf || \
   echo "host  ${db_name}  ${db_user}  ${pods_cidr}  scram-sha-256" >> $CONF/pg_hba.conf
 systemctl restart postgresql
