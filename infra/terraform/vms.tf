@@ -126,6 +126,17 @@ resource "google_compute_disk" "locust" {
   }
 }
 
+# Own public IP: the load generator opens hundreds of connections to the Ingress IP. Through Cloud NAT
+# (64 ports per VM by default) they would be dropped, and NAT bills $0.045/GiB on top. No ingress
+# firewall rule targets this VM besides IAP SSH, so the IP is outbound-only in practice.
+resource "google_compute_address" "locust" {
+  count        = var.enable_locust_vm ? 1 : 0
+  name         = "${local.p}-locust-ip"
+  description  = "Egress IP of the Locust load generator (temporary)"
+  region       = var.region
+  address_type = "EXTERNAL"
+}
+
 resource "google_compute_instance" "locust" {
   count        = var.enable_locust_vm ? 1 : 0
   name         = "${local.p}-locust-vm"
@@ -142,6 +153,9 @@ resource "google_compute_instance" "locust" {
 
   network_interface {
     subnetwork = google_compute_subnetwork.main.id
+    access_config {
+      nat_ip = google_compute_address.locust[0].address
+    }
   }
 
   service_account {
