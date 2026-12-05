@@ -1,0 +1,4 @@
+fastapi==0.165.*
+uvicorn[standard]==0.55.*
+sqlalchemy==2.*
+psycopg[binary]==3.*
