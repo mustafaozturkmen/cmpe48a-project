@@ -120,3 +120,4 @@ s.was{opacity:.5;font-size:14px;margin-left:6px;font-family:'Archivo'}
   .tstub{grid-template-columns:40px 1fr}
   h2{font-size:40px}
 }
+.feedwait{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-1deg);z-index:3;background:#111;color:#f3efe6;border:3px solid var(--accent);padding:12px 22px;font-family:'Archivo Narrow';font-weight:700;text-transform:uppercase;letter-spacing:.08em;display:flex;align-items:center;gap:10px}

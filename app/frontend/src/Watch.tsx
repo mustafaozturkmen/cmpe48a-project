@@ -18,7 +18,7 @@ type Phase =
   | { k: "interrupted" };
 
 export default function Watch({ id }: { id: number }) {
-  const { schedule, user, askLogin, buy, purchases } = useApp();
+  const { schedule, user, askLogin, buy, purchases, refreshSchedule } = useApp();
   const [phase, setPhase] = useState<Phase>({ k: "loading" });
   const [mine, setMine] = useState<{ ticket: Ticket; broadcast: Broadcast } | null>(null);
   const [stats, setStats] = useState<LiveStats | null>(null);
@@ -29,6 +29,13 @@ export default function Watch({ id }: { id: number }) {
 
   const fromSched = schedule ? [...schedule.live, ...schedule.upcoming].find((b) => b.id === id) ?? null : null;
   const b: Broadcast | null = fromSched ?? mine?.broadcast ?? null;
+
+  // a brand-new broadcast may not be in the last schedule poll yet: refresh once so the gate can offer a ticket
+  const known = !!fromSched;
+  useEffect(() => {
+    if (!known && schedule) refreshSchedule();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, known, phase.k]);
 
   // my ticket (price for refund line, starts_at for countdown)
   useEffect(() => {
@@ -104,6 +111,7 @@ export default function Watch({ id }: { id: number }) {
           <div className="video">
             {phase.k === "playing" ? (
               <Player
+                key={tokenTry}
                 url={phase.url}
                 onEnd={() => setPhase({ k: "finished" })}
                 onFatal={() => setTokenTry((x) => x + 1)}
@@ -187,34 +195,59 @@ function Player({ url, onEnd, onFatal }: { url: string; onEnd: () => void; onFat
   const ref = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(true);
   const [paused, setPaused] = useState(false);
+  const [waiting, setWaiting] = useState(true);
   useEffect(() => {
     const v = ref.current!;
     let hls: Hls | null = null;
-    let sawEndlist = false;
+    let dead = false;
+    let retryT: ReturnType<typeof setTimeout> | undefined;
+    let delay = 1000;
     const onEnded = () => onEnd();
+    const onPlaying = () => setWaiting(false);
     v.addEventListener("ended", onEnded);
-    if (Hls.isSupported()) {
-      hls = new Hls({ liveSyncDurationCount: 2, startPosition: -1, lowLatencyMode: false });
-      hls.loadSource(url);
-      hls.attachMedia(v);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
-      hls.on(Hls.Events.LEVEL_LOADED, (_e, data) => {
-        if (!data.details.live && !sawEndlist) {
-          sawEndlist = true; // ENDLIST appeared: let the buffer play out, then end
-        }
-      });
-      hls.on(Hls.Events.ERROR, (_e, data) => {
-        if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls?.recoverMediaError();
-        else if (data.response?.code === 403) onFatal();
-        else setTimeout(() => hls?.startLoad(), 2000);
-      });
-    } else if (v.canPlayType("application/vnd.apple.mpegurl")) {
-      v.src = url;
-      v.addEventListener("loadedmetadata", () => v.play().catch(() => {}), { once: true });
-    }
+    v.addEventListener("playing", onPlaying);
+    // The origin writes the first playlist ~1-2 s after kick-off, so a 404 on the manifest is normal:
+    // keep retrying with a fresh Hls instance (1 s backoff, capped at 5 s) until it appears.
+    // The parent unmounts us when the status becomes finished/interrupted; 403 goes back for a new token.
+    const retry = () => {
+      if (dead) return;
+      setWaiting(true);
+      clearTimeout(retryT);
+      retryT = setTimeout(start, delay);
+      delay = Math.min(5000, delay * 1.5);
+    };
+    const start = () => {
+      if (dead) return;
+      hls?.destroy();
+      if (Hls.isSupported()) {
+        const h = new Hls({ liveSyncDurationCount: 2, startPosition: -1, lowLatencyMode: false, manifestLoadingMaxRetry: 0 });
+        hls = h;
+        h.loadSource(url);
+        h.attachMedia(v);
+        h.on(Hls.Events.MANIFEST_PARSED, () => {
+          delay = 1000;
+          v.play().catch(() => {});
+        });
+        h.on(Hls.Events.FRAG_BUFFERED, () => setWaiting(false));
+        h.on(Hls.Events.ERROR, (_e, data) => {
+          if (!data.fatal || h !== hls) return;
+          const code = data.response?.code;
+          if (code === 403 || code === 410) return onFatal();
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) return h.recoverMediaError();
+          retry();
+        });
+      } else if (v.canPlayType("application/vnd.apple.mpegurl")) {
+        v.src = url;
+        v.addEventListener("loadedmetadata", () => v.play().catch(() => {}), { once: true });
+        v.addEventListener("error", retry, { once: true });
+      }
+    };
+    start();
     return () => {
+      dead = true;
+      clearTimeout(retryT);
       v.removeEventListener("ended", onEnded);
+      v.removeEventListener("playing", onPlaying);
       hls?.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -222,6 +255,11 @@ function Player({ url, onEnd, onFatal }: { url: string; onEnd: () => void; onFat
   return (
     <>
       <video ref={ref} className="vid" muted={muted} playsInline autoPlay onPause={() => setPaused(true)} onPlay={() => setPaused(false)} />
+      {waiting && (
+        <div className="feedwait">
+          <span className="pulse" /> Waiting for kick-off feed…
+        </div>
+      )}
       <div className="controls">
         <button
           className="play"
