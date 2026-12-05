@@ -360,3 +360,18 @@ All additions are backwards compatible: existing fields keep their meaning; new 
   (same rules as live-stats), so the home page and the ticker need no extra calls; and `tickets_sold` (int) for every broadcast.
 - `data/generate_fake_events.py` produces all of the above (deterministic per seed), with fictional teams/people only,
   commentary lines with some humour, and ~1 commentary line per 5 match-minutes.
+
+### 15.4 Implementation notes (backend implementer, where §15 left a choice)
+- `Ticket` responses gain `refunded_at` (null) and `refund_cents` (null). `tickets_sold` counts all tickets, refunded ones included.
+- Repeating `/interrupted` on an already interrupted broadcast returns the stored `interrupted_at` (200), even after `ends_at`;
+  the 409 only applies to a first report at/after `ends_at`. `/internal/broadcasts/upcoming` skips interrupted broadcasts.
+- `schedule/state` and the `extend` capacity check use `interrupted_at` verbatim as the end (an interruption before
+  `starts_at` yields an empty interval that overlaps nothing); the state's 1 h lookback uses the same effective end.
+- `current_price_cents` is computed exactly (rational arithmetic on microseconds), then floored.
+- Events (live-stats `events`, `last_goal`) always carry `text` (null when absent). `commentary` events add no pressure.
+- `momentum` buckets: `from_minute` = 0, 5, … up to and including the bucket that contains the current `minute`
+  (so one bucket at minute 0); events are bucketed by their own `minute` field, events past the last bucket count in it.
+- Meta validation details: `formation` = digits separated by `-` (e.g. `4-2-3-1`), player names 1–80 chars,
+  `weather.temp_c` −100..100, `venue`/`referee`/`condition` ≤ 200/200/80 chars, `head_to_head` counts ≥ 0.
+- Origin: a video still not downloadable `MISSING_VIDEO_GRACE_S` (default 10 s) after `starts_at` → `interrupted`.
+  An ffmpeg give-up reports `interrupted` iff now < `ends_at`, else `finished`. A 409 reply to a report is final (no retry).
