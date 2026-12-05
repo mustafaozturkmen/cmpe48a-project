@@ -5,7 +5,8 @@ import pytest
 import helpers as H
 from helpers import T0, at, ev, poss, sec
 
-TOP_KEYS = {"broadcast_id", "status", "elapsed_s", "duration_s", "minute", "match", "score", "stats", "events"}
+TOP_KEYS = {"broadcast_id", "status", "elapsed_s", "duration_s", "minute", "match", "score", "stats", "events",
+            "momentum", "last_goal"}  # v2 (spec 15.3)
 STAT_KEYS = {"possession", "shots", "shots_on_target", "corners", "fouls", "yellow", "red"}
 S_OFF = 100
 
@@ -46,7 +47,7 @@ def test_shape(setup, get_stats):
         assert set(j["stats"][k]) == {"home", "away"}
     assert set(j["score"]) == {"home", "away"}
     assert j["duration_s"] == 90 and j["status"] == "live"
-    assert set(j["events"][0]) == {"video_t", "minute", "type", "team", "player", "detail"}
+    assert set(j["events"][0]) == {"video_t", "minute", "type", "team", "player", "detail", "text"}
 
 
 def test_status_progression_and_clamp(setup, get_stats):
@@ -104,9 +105,10 @@ def test_event_fields_roundtrip(setup, get_stats):
     b = setup([ev(5, "kickoff", minute=0, player=None), ev(10, "goal", team="away", minute=7,
                                                           player="A. Name", detail={"assist": "B"})])
     es = get_stats(b["id"], S(b, 90)).json()["events"]
-    assert es[0] == {"video_t": 5, "minute": 0, "type": "kickoff", "team": None, "player": None, "detail": {}}
+    assert es[0] == {"video_t": 5, "minute": 0, "type": "kickoff", "team": None, "player": None, "detail": {},
+                     "text": None}
     assert es[1] == {"video_t": 10, "minute": 7, "type": "goal", "team": "away", "player": "A. Name",
-                     "detail": {"assist": "B"}}
+                     "detail": {"assist": "B"}, "text": None}
 
 
 def test_half_time_full_time_listed(setup, get_stats):

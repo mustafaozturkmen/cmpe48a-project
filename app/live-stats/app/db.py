@@ -40,6 +40,7 @@ class MatchEvent(Base):
     team: Mapped[str | None] = mapped_column(String(8))
     player: Mapped[str | None] = mapped_column(Text)
     detail: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"))
+    text: Mapped[str | None] = mapped_column(Text)
 
 
 class Broadcast(Base):
@@ -48,6 +49,7 @@ class Broadcast(Base):
     match_id: Mapped[int] = mapped_column(ForeignKey("matches.id"))
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    interrupted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     match: Mapped[Match] = relationship(lazy="joined", innerjoin=True)
 

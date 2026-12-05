@@ -55,9 +55,9 @@ def _load(broadcast_id: int) -> tuple:
         events = db.scalars(select(MatchEvent).where(MatchEvent.match_id == b.match_id)
                             .order_by(MatchEvent.video_t, MatchEvent.id)).all()
         return (
-            _snapshot(b, ("id", "starts_at", "ends_at")),
+            _snapshot(b, ("id", "starts_at", "ends_at", "interrupted_at")),
             _snapshot(b.match, ("id", "title", "home_team", "away_team", "home_color", "away_color")),
-            [_snapshot(e, ("video_t", "minute", "type", "team", "player", "detail")) for e in events],
+            [_snapshot(e, ("video_t", "minute", "type", "team", "player", "detail", "text")) for e in events],
         )
 
 
