@@ -288,3 +288,27 @@ first and independently; if the api is unreachable or returns 5xx the function r
 `{"error": "..."}`; a VM in `TERMINATED`, `STOPPED` or `SUSPENDED` state is started/resumed.
 
 **C17 DB connections.** Each api/live-stats process uses a small pool (`pool_size=5, max_overflow=5, pool_timeout=10`).
+
+## 14. Origin agent (`app/origin/agent.py`; implementation notes and small deviations)
+
+- Output: `{HLS_ROOT}/<id>/index.m3u8` + `seg_NNNNNN.ts`. The first segment number is `floor(offset_s / 2)`
+  (+1 after an ffmpeg restart), so segment names never repeat within a broadcast and the media sequence follows the
+  video position. Only the first video and first audio stream are mapped (data/tmcd tracks stall the HLS muxer).
+- Late start / agent restart: the stale `<id>/` dir is wiped and ffmpeg starts with `-ss (now - starts_at)`.
+  An ffmpeg restart during the same agent run does **not** wipe the dir; the new playlist starts with
+  `#EXT-X-DISCONTINUITY` (`discont_start`).
+- `MAX_RESTARTS` (default 5) bounds restarts. If ffmpeg dies non-zero and restarts are used up, or it dies within the
+  last 2 s, the agent appends `#EXT-X-ENDLIST` to the playlist itself and **also** reports `finished`
+  (log event `gave_up` resp. `finished`), so players stop cleanly.
+- `started` is reported once the first `index.m3u8` exists; reports retry with backoff (1 s → 30 s, up to 30 min, 404 stops).
+- Cache: `{CACHE_DIR}/<slug>/video.mp4` + `generation`; re-downloaded only if the GCS object generation changes;
+  if GCS is unreachable but a cached copy exists, the cached copy is used.
+- Cleanup: `{HLS_ROOT}/<id>/` is removed `HLS_RETENTION_S` after the end; dirs not owned by the running agent
+  (left by an earlier run) are removed once their newest file is older than `HLS_RETENTION_S`.
+- Logs: one JSON object per line with `ts`, `event` (`agent_up, scheduled, download, download_failed, start, started,
+  started_reported, restart, finished, finished_reported, gave_up, skipped, cleanup, poll_failed, worker_error`) and
+  `bid`/`slug` where relevant.
+- origin-vm: nginx listens on **8082** (firewall `allow_pods_to_origin` now opens 8082, matching `k8s/video-edge.yaml`).
+  Terraform uploads `app/origin/{agent.py,requirements.txt}` to `gs://<media bucket>/deploy/origin/`; the startup
+  script installs them into a venv and runs the systemd unit `ninetyplus-origin` (env in `/etc/ninetyplus/origin.env`,
+  `INTERNAL_SECRET` from instance metadata `internal-secret`, `API_BASE_URL` = the Ingress IP).
