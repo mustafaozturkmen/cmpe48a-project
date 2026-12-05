@@ -17,6 +17,14 @@ META_RE = re.compile(r"matches/([a-z0-9-]+)/meta\.json")  # used with fullmatch
 TIMEOUT_S = 30
 
 
+def _reject_constant(name: str):
+    raise ValueError(f"non-finite number {name}")  # NaN/Infinity count as invalid JSON
+
+
+def _load_json(raw: bytes):
+    return json.loads(raw, parse_constant=_reject_constant)
+
+
 def _client() -> storage.Client:
     if os.environ.get("STORAGE_EMULATOR_HOST"):
         from google.auth.credentials import AnonymousCredentials
@@ -38,9 +46,14 @@ def on_match_upload(cloud_event):
     slug = m.group(1)
     bucket = _client().bucket(bucket_name)
     try:
-        meta = json.loads(bucket.blob(name).download_as_bytes())
+        meta_raw = bucket.blob(name).download_as_bytes()
+    except NotFound:  # deleted/overwritten before we read it: nothing to retry
+        print(json.dumps({"event": "meta_missing", "name": name}))
+        return
+    try:
+        meta = _load_json(meta_raw)
         try:
-            events = json.loads(bucket.blob(f"matches/{slug}/events.json").download_as_bytes())
+            events = _load_json(bucket.blob(f"matches/{slug}/events.json").download_as_bytes())
         except NotFound:
             events = []
     except ValueError as exc:  # bad content: retrying won't help (spec C16)
