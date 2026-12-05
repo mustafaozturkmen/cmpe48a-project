@@ -13,7 +13,7 @@ import requests
 from google.api_core.exceptions import NotFound
 from google.cloud import storage
 
-META_RE = re.compile(r"^matches/([a-z0-9-]+)/meta\.json$")
+META_RE = re.compile(r"matches/([a-z0-9-]+)/meta\.json")  # used with fullmatch
 TIMEOUT_S = 30
 
 
@@ -30,17 +30,26 @@ def _client() -> storage.Client:
 def on_match_upload(cloud_event):
     data = cloud_event.data
     bucket_name, name = data.get("bucket"), data.get("name", "")
-    m = META_RE.match(name)
+    m = META_RE.fullmatch(name)
     if not m:
         print(json.dumps({"event": "ignored", "bucket": bucket_name, "name": name}))
         return
 
+    slug = m.group(1)
     bucket = _client().bucket(bucket_name)
-    meta = json.loads(bucket.blob(name).download_as_bytes())
     try:
-        events = json.loads(bucket.blob(f"matches/{m.group(1)}/events.json").download_as_bytes())
-    except NotFound:
-        events = []
+        meta = json.loads(bucket.blob(name).download_as_bytes())
+        try:
+            events = json.loads(bucket.blob(f"matches/{slug}/events.json").download_as_bytes())
+        except NotFound:
+            events = []
+    except ValueError as exc:  # bad content: retrying won't help (spec C16)
+        print(json.dumps({"event": "invalid_json", "name": name, "error": str(exc)}))
+        return
+    if not isinstance(meta, dict) or meta.get("slug") != slug:
+        print(json.dumps({"event": "slug_mismatch", "name": name,
+                          "meta_slug": meta.get("slug") if isinstance(meta, dict) else None}))
+        return
 
     resp = requests.post(
         f"{os.environ['API_BASE_URL'].rstrip('/')}/api/internal/match-ready",
@@ -48,7 +57,6 @@ def on_match_upload(cloud_event):
         headers={"X-Internal-Secret": os.environ["INTERNAL_SECRET"]},
         timeout=TIMEOUT_S,
     )
-    print(json.dumps({"event": "match_ready", "slug": m.group(1), "status": resp.status_code,
-                      "body": resp.text[:500]}))
+    print(json.dumps({"event": "match_ready", "slug": slug, "status": resp.status_code, "body": resp.text[:500]}))
     if resp.status_code >= 500:
-        resp.raise_for_status()  # server-side problem: fail so the event can be retried
+        resp.raise_for_status()  # server-side problem: fail so the trigger retries (connection errors raise too)
