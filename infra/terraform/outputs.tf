@@ -46,3 +46,18 @@ output "internal_secret" {
   value     = random_password.internal.result
   sensitive = true
 }
+
+# Used by scripts/deploy-gcp.sh (get-credentials, K8s Secret).
+output "project_id" {
+  value = var.project_id
+}
+
+output "gke_zone" {
+  value = google_container_cluster.main.location
+}
+
+output "database_url" {
+  description = "SQLAlchemy URL for the api/live-stats pods (db-vm private IP)"
+  value       = "postgresql+psycopg://${local.p}:${random_password.db.result}@${google_compute_address.db.address}:5432/${local.p}"
+  sensitive   = true
+}
