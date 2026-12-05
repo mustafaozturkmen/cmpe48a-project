@@ -1,10 +1,11 @@
 """Origin agent black-box tests (contract: docs/backend-spec.md §7 + the origin task description)."""
 import subprocess
 import tempfile
+import time
 
 import httpx
 
-from conftest import ORIGIN_URL, RETENTION_S, TOL, media_seq, now, segments
+from conftest import ORIGIN_URL, RETENTION_S, TOL, media_seq, now, report_times, segments, sql
 
 
 def _ends_on_time(b, tol=TOL):
@@ -146,6 +147,33 @@ def test_bad_video_does_not_block_others(bad_and_kill):
     k = bad_and_kill["K"]
     first = k["watcher"].first_playlist()
     assert first is not None and first <= k["starts"] + 6, "good broadcast delayed by bad ones"
+
+
+def _interrupted_at(bid, wait_s=10):
+    """interrupted_at (epoch float or None) from the DB, polling briefly (v2 §15.1)."""
+    deadline = time.time() + wait_s
+    while True:
+        out = sql(f"select coalesce(extract(epoch from interrupted_at)::text,'') from broadcasts where id={int(bid)}")
+        if out or time.time() >= deadline:
+            return float(out) if out else None
+        time.sleep(1)
+
+
+def test_bad_video_reports_interrupted_not_finished(bad_and_kill):
+    """v2 §15.1: giving up on a missing/corrupt video before ends_at calls /interrupted instead of /finished."""
+    for n in "MR":
+        b = bad_and_kill[n]
+        it = _interrupted_at(b["id"])
+        assert it is not None, f"{n} ({b['video']} video) never reported interrupted"
+        assert it < b["ends"], f"{n} interrupted_at {it - b['ends']:+.1f}s vs ends_at"
+        assert report_times(b["id"])[1] is None, f"{n} ({b['video']} video) reported finished as well"
+
+
+def test_good_runs_not_interrupted(bad_and_kill):
+    """A broadcast that runs to its end (even after an ffmpeg restart) keeps calling finished, never interrupted."""
+    k = bad_and_kill["K"]
+    assert _interrupted_at(k["id"], wait_s=0) is None
+    assert report_times(k["id"])[1] is not None
 
 
 def test_ffmpeg_killed_restarts_and_ends_on_time(bad_and_kill):
