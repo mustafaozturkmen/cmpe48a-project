@@ -181,7 +181,7 @@ Pure, deterministic given `rng`:
 ```python
 def plan_broadcasts(now: datetime, matches: list[dict], broadcasts: list[dict], rng: random.Random,
                     horizon_s=1800, gap_range_s=(60, 300), max_concurrent=3,
-                    min_upcoming=3, upcoming_window_s=1200) -> list[dict]:
+                    min_upcoming=3) -> list[dict]:
     # matches: [{"id", "duration_s"}]; broadcasts: [{"match_id", "starts_at", "ends_at"}] (existing)
     # returns NEW broadcasts: [{"match_id", "starts_at"}] sorted by starts_at
 ```
@@ -214,3 +214,60 @@ Missing `events.json` → posts `events: []`.
   `INTERNAL_SECRET` default `test-internal-secret`, `WATCH_TOKEN_SECRET` default `test-watch-secret`).
 - Unit tests may import `functions/broadcast-scheduler/scheduler.py` (`plan_broadcasts`) directly.
 - Use `/api/internal/test/reset` and `X-Test-Now` for isolation and time control.
+
+---
+
+## 13. Clarifications (added after edge-case review; these override anything above)
+
+**C1 Caching in tests.** The live-stats cache key includes the effective "now" (to the second) and the broadcast id.
+The test compose sets `CACHE_TTL_S=0` (no caching).
+
+**C2 Clocks.** Stored timestamps (`created_at`, `started_at`, `finished_at`) use the effective now (so `X-Test-Now`
+applies). JWT `iat`/`exp` use the **real** clock. The test compose uses `JWT_SECRET=test-jwt-secret`, so tests may
+forge tokens (expired, wrong signature, `alg: none`); all must give 401.
+
+**C3 Intervals and capacity.** A broadcast occupies the half-open interval `[starts_at, ends_at)`. Touching intervals
+do not overlap. `over_capacity` means the peak number of simultaneously live broadcasts within the new interval
+(existing + already-accepted items of the same batch + the new one) would exceed 3.
+
+**C4 plan_broadcasts details.**
+- Inputs/outputs use timezone-aware UTC `datetime` objects (`starts_at`, `ends_at`, `now`). `matches` items: `{"id", "duration_s"}`.
+- New starts are never earlier than `now`.
+- The planner walks forward in time from `now` and also fills holes between existing broadcasts: whenever nothing
+  would be live, a new broadcast starts at the beginning of that hole. Invariants (what tests assert):
+  (a) ≥ 1 live at every instant of `[now, latest end]`; (b) ≤ `max_concurrent` live at every instant;
+  (c) output sorted by `starts_at`; (d) repeat rule; (e) latest start ≥ `now + horizon_s` and ≥ `min_upcoming`
+  starts after `now` (existing + new); (f) for consecutive starts, the gap is within `gap_range_s` **or** the later
+  start equals the end of some broadcast (coverage/capacity moved it); (g) same `rng` seed → same output.
+- If existing broadcasts already satisfy everything, return `[]`.
+
+**C5 Ids.** Path ids that are not integers → 422 (FastAPI default) or 404; ids that don't fit in a 32-bit signed int
+→ 404. **Never 500.** Ids are not guaranteed to restart after reset; tests must never hard-code ids.
+
+**C6 Error bodies.** Coded errors use a string `detail` (`email_taken`, `invalid_credentials`, `already_owned`,
+`broadcast_finished`, `no_ticket`, `not_started`, `no_ready_matches`). Validation errors use FastAPI's default 422
+body (`detail` is a list).
+
+**C7 Optional auth.** `GET /api/schedule`: no `Authorization` header → anonymous; a present but invalid/expired token → 401.
+
+**C8 Order of checks.**
+- purchase: 401 → 422 (body) → 404 → 410 → 409
+- watch token: 401 → 404 → 410 → 403 (`no_ticket`) → 409 (`not_started`)
+- extend item: `unknown_match` → `in_past` → `over_capacity`
+- internal endpoints: 401 (secret) before anything else
+
+**C9 Boundaries.** `in_past` iff `starts_at < now − 60 s` (exactly −60 s is accepted). Watch token allowed iff
+`now ≥ starts_at − 30 s` (exactly −30 s allowed). Schedule `upcoming` window is inclusive: `starts_at ≤ now + 1200 s`.
+live-stats includes an event iff `video_t ≤ elapsed_s`.
+
+**C10 Auth inputs.** Emails are validated with pydantic `EmailStr`, compared case-insensitively on register and login.
+Password length 8–128 characters → else 422 (long passwords must not cause a 500; pre-hash or use argon2).
+display_name is stripped; empty after stripping → 422.
+
+**C11 start-now picks.** "Last 2" = the 2 broadcasts with the latest `starts_at` (future ones included). Pick distinct
+matches, preferring ones not in that set; if fewer than 2 such matches exist, fill with other distinct ready matches.
+1 ready match → 1 broadcast. 0 → 409.
+
+**C12 minute.** `minute = floor(elapsed_s * 90 / duration_s)` clamped 0–90 (multiply before dividing).
+
+**C13 Test-mode-off behaviour** (`X-Test-Now` ignored, reset → 404) is not covered by the automated suite.
