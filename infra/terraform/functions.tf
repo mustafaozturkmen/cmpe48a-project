@@ -151,7 +151,7 @@ resource "google_cloudfunctions2_function" "budget_guard" {
   }
 
   service_config {
-    available_memory      = "256M"
+    available_memory      = "512M" # 256M OOMs (~285 MiB used)
     timeout_seconds       = 300
     max_instance_count    = 1
     service_account_email = local.functions["budget-guard"].sa
