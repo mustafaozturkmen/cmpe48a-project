@@ -1,0 +1,70 @@
+# Test stack for the origin suite (scripts/test-origin.sh).
+# api -> host 18100, origin -> 18082, video-edge -> 18081, fake-gcs -> 14443. Postgres is internal only.
+name: ninetyplus-origin-test
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ninetyplus
+      POSTGRES_PASSWORD: pw
+      POSTGRES_DB: ninetyplus
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ninetyplus -d ninetyplus"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: ../app/api
+    environment:
+      DATABASE_URL: postgresql+psycopg://ninetyplus:pw@postgres:5432/ninetyplus
+      NINETYPLUS_TEST_MODE: "1"
+      JWT_SECRET: test-jwt-secret
+      WATCH_TOKEN_SECRET: test-watch-secret
+      INTERNAL_SECRET: test-internal-secret
+      TOKEN_GRACE_S: "60"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "18100:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status == 200 else 1)"]
+      interval: 2s
+      timeout: 4s
+      retries: 40
+
+  fake-gcs:
+    image: fsouza/fake-gcs-server
+    command: ["-scheme", "http", "-port", "4443", "-public-host", "fake-gcs:4443", "-external-url", "http://fake-gcs:4443"]
+    ports:
+      - "14443:4443"
+
+  origin:
+    build: ../app/origin
+    environment:
+      API_BASE_URL: http://api:8000
+      INTERNAL_SECRET: test-internal-secret
+      MEDIA_BUCKET: ninetyplus-media
+      STORAGE_EMULATOR_HOST: http://fake-gcs:4443
+      HLS_ROOT: /var/www/hls
+      CACHE_DIR: /tmp/origin-cache
+      POLL_INTERVAL_S: "1"
+      HLS_RETENTION_S: "8"
+    depends_on:
+      api:
+        condition: service_healthy
+      fake-gcs:
+        condition: service_started
+    ports:
+      - "18082:8082"
+
+  video-edge:
+    build: ../app/video-edge
+    environment:
+      WATCH_TOKEN_SECRET: test-watch-secret
+      ORIGIN_URL: http://origin:8082
+    depends_on: [origin]
+    ports:
+      - "18081:8081"
