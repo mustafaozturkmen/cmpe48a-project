@@ -22,6 +22,13 @@ def test_stats_healthz(stats_client):
     assert r.status_code == 200 and r.json() == {"status": "ok"}
 
 
+def test_docs_served_in_test_mode(api):
+    r = api.get("/api/openapi.json")
+    assert r.status_code == 200 and r.json()["info"]["title"] == "90+ api"
+    r = api.get("/api/docs")
+    assert r.status_code == 200 and "swagger" in r.text.lower()
+
+
 def test_reset_needs_secret(api):
     assert api.post("/api/internal/test/reset").status_code == 401
     assert api.post("/api/internal/test/reset", headers={"X-Internal-Secret": "nope"}).status_code == 401
