@@ -313,3 +313,50 @@ first and independently; if the api is unreachable or returns 5xx the function r
   script installs them into a venv and runs the systemd unit `ninetyplus-origin` (env in `/etc/ninetyplus/origin.env`,
   `INTERNAL_SECRET` from instance metadata `internal-secret`, `API_BASE_URL` = the Ingress IP).
 - **video-edge signs segment lines:** the edge rewrites every `.ts` line of a playlist to `seg_N.ts?md5=…&expires=…` (same token as the playlist request), so any player that resolves segments relative to the playlist (hls.js, Safari native) stays signed.
+
+## 15. v2 additions (decided 2026-12-05 night): interruption + refund, late-join price, richer match data
+All additions are backwards compatible: existing fields keep their meaning; new fields are added.
+
+### 15.1 Interrupted broadcasts and refunds
+- New column `broadcasts.interrupted_at` (null). New internal endpoint
+  `POST /api/internal/broadcasts/{id}/interrupted` → **200** `{id, interrupted_at}`; idempotent (first time wins);
+  unknown → **404**; if now ≥ `ends_at` (the broadcast already ran to its end) → **409** `broadcast_finished`.
+- The origin agent calls it (instead of `finished`) whenever it gives up on a broadcast before `ends_at`
+  (corrupt/missing video, restarts exhausted), **at any point**: before the first segment or mid-match. No time tolerance.
+  It still appends `#EXT-X-ENDLIST`. A normal run to the end keeps calling `finished`.
+- Status: `interrupted` whenever `interrupted_at` is set (takes precedence over the time-derived status, also after `ends_at`).
+  Interrupted broadcasts appear in neither `live` nor `upcoming` of `/api/schedule`.
+- Every ticket of the broadcast is refunded when it is interrupted: new ticket columns `refunded_at` (null) and
+  `refund_cents` (null; = the ticket's `price_cents`). Tickets bought before interruption only (purchase is refused after).
+- Errors: purchase or watch token on an interrupted broadcast → **410** `broadcast_interrupted`
+  (checked where `broadcast_finished` is checked today, before it).
+- For the scheduler, an interrupted broadcast ends at `interrupted_at`: `/api/internal/schedule/state` reports
+  `ends_at = interrupted_at` for it, and the `extend` capacity check uses the same effective end.
+- live-stats: `status: "interrupted"`, `elapsed_s` frozen at `interrupted_at − starts_at` (clamped as before).
+
+### 15.2 Late-join price
+- `current_price_cents(b, now)`: scheduled → `price_cents`; live → `floor(price_cents × max(0.5, 1 − elapsed_s / duration_s))`
+  (drops linearly over the first half, floor 50%); finished/interrupted → `null`.
+- `Broadcast` gains `current_price_cents` (int or null). Purchase charges it: `Ticket.price_cents` = current price at purchase.
+  `Broadcast.price_cents` stays the full price (shown struck through).
+
+### 15.3 Richer match data (all from our own files/API, no external calls)
+- `meta.json` gains **optional** fields (absent → null); `Match` returns them all:
+  - `home_short`, `away_short`: 3 upper-case letters.
+  - `venue` (text), `attendance` (int ≥ 0), `referee` (text), `weather`: `{"temp_c": int, "condition": text}`.
+  - `home_form`, `away_form`: last 5 results, string of `W`/`D`/`L` (exactly 5 chars, newest last).
+  - `head_to_head`: `{"home_wins": int, "draws": int, "away_wins": int}`.
+  - `tagline`: one-line preview with some personality (≤ 140 chars).
+  - `lineups`: `{"home": Lineup, "away": Lineup}`, `Lineup = {"formation": "4-3-3", "players": [{"number": 1-99, "name": text, "pos": "GK"|"DF"|"MF"|"FW"}] (exactly 11), "bench": [same, 0-9]}`.
+  Validation → **422** like the other meta fields when present but malformed.
+- Events gain an optional `text` field (a commentary line, ≤ 200 chars), and a new type `commentary`
+  (team optional, no stat effect) for flavour lines between real events. Commentary events appear in `events`.
+- live-stats response gains:
+  - `momentum`: list of `{"from_minute": m, "home": x, "away": y}` for consecutive 5-minute buckets up to the current minute;
+    pressure per team = 3 × goals + 2 × shots_on_target + 1 × (shots + corners) in that bucket (shot/shot_on_target/goal events
+    count once by their own weight; i.e. goal 3, shot_on_target 2, shot 1, corner 1).
+  - `last_goal`: the latest goal event ≤ elapsed (or null), for the goal toast.
+- `/api/schedule` `Broadcast` gains, for **live** broadcasts only (null otherwise): `live: {"minute": int, "score": {"home","away"}}`
+  (same rules as live-stats), so the home page and the ticker need no extra calls; and `tickets_sold` (int) for every broadcast.
+- `data/generate_fake_events.py` produces all of the above (deterministic per seed), with fictional teams/people only,
+  commentary lines with some humour, and ~1 commentary line per 5 match-minutes.
