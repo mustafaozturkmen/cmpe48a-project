@@ -1,0 +1,37 @@
+proxy_cache_path /var/cache/nginx/hls levels=1:2 keys_zone=hls:10m max_size=200m inactive=5m use_temp_path=off;
+
+server {
+  listen 8081;
+
+  location = /healthz { access_log off; default_type text/plain; return 200 "ok\n"; }
+
+  # Signed HLS URLs: /live/<broadcast_id>/<file>?md5=<token>&expires=<unix>
+  location ~ ^/live/(?<bid>\d+)/(?<file>.*)$ {
+    secure_link $arg_md5,$arg_expires;
+    secure_link_md5 "$secure_link_expires/live/$bid/ ${WATCH_TOKEN_SECRET}";
+
+    if ($secure_link = "")  { return 403; }
+    if ($secure_link = "0") { return 410; }
+
+    # Cache key without md5/expires so all viewers share segments.
+    proxy_cache hls;
+    proxy_cache_key "$bid/$file";
+    proxy_cache_valid 200 60s;
+    proxy_cache_lock on;
+    proxy_cache_use_stale updating;
+    add_header X-Cache-Status $upstream_cache_status;
+
+    # Playlists must stay fresh: do not cache.
+    set $no_cache 0;
+    if ($file ~* \.m3u8$) { set $no_cache 1; }
+    proxy_no_cache $no_cache;
+    proxy_cache_bypass $no_cache;
+
+    # Rewrite with a trailing "?" drops the query string (md5/expires) before proxying.
+    rewrite ^ /live/$bid/$file? break;
+    proxy_pass ${ORIGIN_URL};
+    proxy_set_header Host $host;
+  }
+
+  location / { return 404; }
+}
