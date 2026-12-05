@@ -53,7 +53,9 @@ export default function AuthDialog({ open, onClose, onDone }: { open: boolean; o
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required name="email" />
             </label>
             <label>
-              Password {mode === "register" && <em className="hint">(8+ characters)</em>}
+              <span>
+                Password {mode === "register" && <em className="hint">(8+ characters)</em>}
+              </span>
               <input
                 type="password"
                 value={password}

@@ -127,6 +127,8 @@ export default function App() {
 function Header({ path, slim }: { path: string; slim: boolean }) {
   const { user, askLogin, logout, schedule } = useApp();
   const [menu, setMenu] = useState(false);
+  const wid = /^\/watch\/(\d+)/.exec(path)?.[1];
+  const watching = wid && schedule ? [...schedule.live, ...schedule.upcoming].find((b) => b.id === Number(wid)) : null;
   const stubs = schedule ? [...schedule.live, ...schedule.upcoming].filter((b) => b.has_ticket).length : 0;
   const initials = user
     ? user.display_name
@@ -142,7 +144,9 @@ function Header({ path, slim }: { path: string; slim: boolean }) {
       className={on ? "on" : ""}
       onClick={(e) => {
         e.preventDefault();
-        navigate(to);
+        const [p, hash] = to.split("#");
+        navigate(p || "/");
+        if (hash) setTimeout(() => document.getElementById(hash)?.scrollIntoView({ behavior: "smooth" }), 50);
       }}
     >
       {label}
@@ -167,6 +171,13 @@ function Header({ path, slim }: { path: string; slim: boolean }) {
         {link("/tickets", "My tickets", path.startsWith("/tickets"))}
       </nav>
       <div className="right">
+        {watching && watching.has_ticket && (
+          <div className="stub2">
+            <span>ADMIT ONE</span>
+            {short(watching.match, "home")} v {short(watching.match, "away")}
+            <em>ROW 90 · SEAT +</em>
+          </div>
+        )}
         {user ? (
           <>
             <span className="wallet">
