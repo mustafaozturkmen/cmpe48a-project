@@ -1,0 +1,38 @@
+# Local-only media: match videos, HLS output, StatsBomb raw + processed stats.
+# Never pushed (copyrighted footage / third-party data).
+media/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.auto.tfvars
+terraform.tfvars
+.terraform.tfstate.lock.info
+
+# Secrets / env
+.env
+.env.*
+!.env.example
+*.pem
+*-key.json
+credentials*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
