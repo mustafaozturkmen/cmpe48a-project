@@ -501,12 +501,19 @@ def test_existing_with_extra_keys_tolerated():
     check_invariants(NOW, m, existing, plan(NOW, m, existing))
 
 
-def test_existing_given_as_iso_strings_optional():
-    m = mk_matches([300, 300, 300])
-    e = ex(1, -10, 600)
-    existing = [{"match_id": 1, "starts_at": e["starts_at"].isoformat(), "ends_at": e["ends_at"].isoformat()}]
-    try:
-        new = plan(NOW, m, existing)
-    except (TypeError, AttributeError):
-        pytest.skip("scheduler requires datetime objects (spec C4 says datetimes)")
-    assert isinstance(new, list)
+# ---- C14
+@pytest.mark.parametrize("bad", [0, -1])
+def test_max_concurrent_below_one_raises(bad):
+    with pytest.raises(ValueError):
+        plan(NOW, mk_matches([100, 100]), [], max_concurrent=bad)
+
+
+def test_hole_filled_with_repeat_disallowed_match_when_nothing_else_fits():
+    # match 1 is 10 s, 2 and 3 are 1000 s. Last two picks before the hole are 3 then 1 -> only 2 is repeat-allowed,
+    # but a 1000 s match would overlap 3 future broadcasts (capacity). Coverage beats repeat: use match 1.
+    m = [{"id": 1, "duration_s": 10}, {"id": 2, "duration_s": 1000}, {"id": 3, "duration_s": 1000}]
+    existing = [ex(3, -5000, 600), ex(1, -4000, 10),
+                ex(2, 10, 1000), ex(3, 10, 1000), ex(2, 10, 1000)]
+    for seed in range(20):
+        new = plan(NOW, m, existing, seed=seed)
+        assert any(b["match_id"] == 1 and as_dt(b["starts_at"]) == NOW for b in new), new

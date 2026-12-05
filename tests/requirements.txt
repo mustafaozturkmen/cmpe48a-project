@@ -1,3 +1,8 @@
 pytest>=8,<9
 httpx>=0.27,<1
 pytest-timeout>=2.3,<3
+# only needed by tests/backend/test_functions.py (skipped when absent)
+functions-framework>=3,<4
+requests>=2,<3
+google-cloud-storage>=3,<4
+google-cloud-compute>=1,<2

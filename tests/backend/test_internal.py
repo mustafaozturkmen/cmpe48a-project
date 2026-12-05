@@ -148,7 +148,7 @@ def test_mr_slug_valid(match_ready, slug):
     assert match_ready(valid_meta(slug=slug)).status_code == 200
 
 
-@pytest.mark.parametrize("slug", ["", "a" * 65, "Upper", "a_b", "a b", "é", "a/b", "../x", "abc\n", " a"])
+@pytest.mark.parametrize("slug", ["", "a" * 65, "Upper", "a_b", "a b", "é", "a/b", "../x", "abc\n", " a", "a" * 64 + "\n"])
 def test_mr_slug_invalid(match_ready, slug):
     assert match_ready(valid_meta(slug=slug)).status_code == 422
 
@@ -165,7 +165,7 @@ def test_mr_numeric_bounds(match_ready, field, val, code):
 @pytest.mark.parametrize("color,code", [
     ("#000000", 200), ("#ffffff", 200), ("#AbCdEf", 200), ("#fff", 422), ("000000", 422), ("#00000", 422),
     ("#0000000", 422), ("#GGGGGG", 422), ("red", 422), (" #000000", 422), ("#000000 ", 422), ("", 422),
-    (None, 422), ("#00000000", 422),
+    (None, 422), ("#00000000", 422), ("#ffffff\n", 422), ("#000000\n", 422),
 ])
 @pytest.mark.parametrize("which", ["home_color", "away_color"])
 def test_mr_colors(match_ready, which, color, code):
@@ -712,3 +712,54 @@ def test_created_at_uses_test_now_for_user(api, make_user):
     r = api.post("/api/auth/register", headers=at(T0),
                  json={"email": f"{uniq('c')}@example.com", "password": "12345678", "display_name": "C"})
     assert r.status_code == 201
+
+
+# ===================== C15 / C16 robustness =====================
+@pytest.mark.slow
+def test_mr_concurrent_new_slug(api, match_ready, make_broadcast):
+    meta = valid_meta(duration_s=100)
+    evs = [ev(1, "shot"), ev(2, "shot"), ev(3, "shot")]
+
+    def go(_):
+        return match_ready(meta, evs)
+    with ThreadPoolExecutor(8) as ex:
+        rs = list(ex.map(go, range(8)))
+    assert [r.status_code for r in rs] == [200] * 8, [r.text for r in rs if r.status_code != 200]
+    assert len({r.json()["match_id"] for r in rs}) == 1
+    lst = api.get("/api/matches").json()
+    assert len(lst) == 1
+    bc = make_broadcast({"id": lst[0]["id"], **meta}, T0 + sec(10))
+    import httpx
+    j = httpx.get(f"{H.STATS_URL}/stats/broadcasts/{bc['id']}", headers=at(bc["ends_at"] + sec(1))).json()
+    assert len(j["events"]) == 3
+
+
+@pytest.mark.parametrize("field", ["title", "home_team", "away_team", "competition"])
+def test_mr_overlong_strings_never_500(match_ready, field):
+    # unbounded TEXT columns may accept this (200); bounded ones must say 422, never 500
+    assert match_ready(valid_meta(**{field: "x" * 10000})).status_code in (200, 422)
+
+
+def test_mr_overlong_slug_and_player(match_ready):
+    assert match_ready(valid_meta(slug="a" * 5000)).status_code == 422
+    assert match_ready(valid_meta(), [ev(1, "goal", player="p" * 10000)]).status_code in (200, 422)
+
+
+def test_register_overlong_email_422(register):
+    assert register(email="a" * 300 + "@example.com").status_code == 422
+
+
+@pytest.mark.parametrize("year", [9999, 1900])
+def test_extend_year_out_of_range_422(api, m3600, year):
+    r = api.post("/api/internal/schedule/extend", headers=merge(INTERNAL, at(T0)),
+                 json={"broadcasts": [{"match_id": m3600["id"], "starts_at": f"{year}-12-31T23:00:00+00:00"}]})
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("year", [9999, 1900])
+def test_test_now_year_out_of_range_422(api, stats_client, make_match, make_broadcast, year):
+    b = make_broadcast(make_match(), T0 + sec(10))
+    h = {"X-Test-Now": f"{year}-06-01T00:00:00+00:00"}
+    assert api.get("/api/schedule", headers=h).status_code == 422
+    assert api.get("/api/internal/schedule/state", headers={**INTERNAL, **h}).status_code == 422
+    assert stats_client.get(f"/stats/broadcasts/{b['id']}", headers=h).status_code == 422

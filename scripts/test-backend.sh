@@ -5,6 +5,12 @@ set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# Serialise concurrent runs (fixed project name and ports): later runs wait for the earlier one.
+exec 9>/tmp/ninetyplus-test.lock
+if command -v flock >/dev/null 2>&1; then
+  flock 9
+fi
+
 COMPOSE=(docker compose -f tests/docker-compose.test.yml -p ninetyplus-test)
 VENV="$ROOT/tests/.venv"
 

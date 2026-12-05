@@ -14,7 +14,7 @@ sys.path.insert(0, str(REPO / "functions" / "broadcast-scheduler"))
 
 def pytest_collection_modifyitems(items):
     for item in items:
-        if item.module.__name__.endswith("test_scheduler_unit"):
+        if item.module.__name__.endswith(("test_scheduler_unit", "test_functions")):
             item.add_marker(pytest.mark.unit)
 
 
