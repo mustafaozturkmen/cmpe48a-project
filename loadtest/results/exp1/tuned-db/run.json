@@ -1,0 +1,16 @@
+{
+ "experiment": "exp1",
+ "run": "tuned-db",
+ "target": "gcp",
+ "steps": "300:60,600:90,1000:90,1500:90,2000:90",
+ "mix": "browser=6,buyer=4,viewer=0",
+ "spawn": 60.0,
+ "max_gb": 1,
+ "note": "same as tuned-1, db vm e2-small -> e2-medium",
+ "edge_cache": "on",
+ "start": 1796554165.792221,
+ "end": 1796554602.0968642,
+ "locust_exit": 1,
+ "video_gb": 0.0,
+ "total_gb": 1.0055
+}
