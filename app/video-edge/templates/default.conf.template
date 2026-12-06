@@ -24,6 +24,8 @@ server {
     proxy_cache hls;
     proxy_cache_key "$bid/$file";
     proxy_cache_valid 200 60s;
+    # Segments never change: cache them 60 s whatever the origin says (the local origin sends no-cache).
+    proxy_ignore_headers Cache-Control Expires;
     proxy_cache_lock on;
     proxy_cache_use_stale updating;
     add_header X-Cache-Status $upstream_cache_status;
