@@ -41,3 +41,19 @@ Minor gains: at 2000 users 130 vs 75 req/s and 24% vs 40% failures, more headroo
 
 ## Final config (deployed and committed)
 api HPA 3-10 @ 50%, api 300m/192Mi requests with 1000m/512Mi limits, liveness 8 s x6, readiness 5 s, node pool max 8 (`gke_max_nodes` default). Locust VM left running for experiments 2 and 3.
+
+## Rerun with a bigger db VM (tuned-db, 2026-12-06 ~13:50 TR)
+Same load and api config as tuned-1; only change: db VM e2-small -> e2-medium (`db_machine_type`).
+
+| users | req/s tuned-1 | req/s tuned-db | fail % tuned-1 | fail % tuned-db |
+|---|---|---|---|---|
+| 300 | 38.5 | 43.8 | 7.5 | 5.9 |
+| 600 | 116.1 | 104.3 | 3.9 | 6.9 |
+| 1000 | 135.5 | 274.8 | 6.1 | 2.6 |
+| 1500 | 162.5 | 254.0 | 11.8 | 5.8 |
+| 2000 | 130.0 | 229.9 | 24.4 | 10.1 |
+
+- Ceiling ~160 -> ~250-275 req/s (about 1.7x); at 2000 users failures 24% -> 10%.
+- db VM CPU peaked at ~62% (was 90-97%), so the db is no longer the first limit.
+- New first limit: the api tier. api pods ran at 100-200% of their CPU request with the HPA pinned at its max of 10, and 3-4 pods stayed Pending because the 8-node cap was full. Remaining failures are on purchase/token/login (bcrypt and writes), p95 still hits the 30 s timeout under overload.
+- Data used: 1.0 GB (no video); ledger 62.5 GB of 80 GB. `compare.png` now overlays baseline, tuned-1 and tuned-db.

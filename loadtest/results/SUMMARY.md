@@ -10,7 +10,7 @@ Tooling: Locust on `ninetyplus-locust-vm` (e2-standard-4, 4 workers, never CPU-b
 | 3 Edge cache off vs on (500 viewers) | what does the origin absorb without the cache? | Off: origin segment requests 215 req/s, origin CPU 77%, egress 59 MB/s, segment p95 up to ~3.7 s, edge HPA pinned at 8. On: 1.3 req/s, ~15% CPU, < 1 MB/s, edge 3 pods. The single origin VM would saturate at roughly 600-700 viewers without the cache. |
 
 ## Bottlenecks (in the order they appear)
-1. db VM (e2-small): caps api throughput at ~150-160 req/s and causes the failures above ~600 viewers (login/purchase/token/schedule).
+1. db VM (e2-small): caps api throughput at ~150-160 req/s and causes the failures above ~600 viewers (login/purchase/token/schedule). Fixed after the night run: db VM -> e2-medium raised the ceiling to ~250-275 req/s (exp1 `tuned-db`, db CPU ~62%); the api tier (HPA max 10 + 8-node cap) is now the first limit.
 2. Node pool cap of 8 e2-medium: at the cap pods stay Pending (3 api pods in experiment 2); new nodes also take 1-2 min, slower than the Locust ramp.
 3. Autoscaler lag: HPA 2 -> 8 takes ~1 min, so each ramp step has a short error burst on api calls.
 4. Origin VM: not a limit with the edge cache (15-30% CPU); would be without it (exp 3).
@@ -25,12 +25,13 @@ Tooling: Locust on `ninetyplus-locust-vm` (e2-standard-4, 4 workers, never CPU-b
 | video-edge requests / limits | 50m/32Mi, 250m/128Mi | 100m/48Mi, 500m/128Mi |
 | video-edge cache | segments cached, playlists never | `EDGE_CACHE=on`, segments cached per pod + 1 s playlist micro-cache |
 | node pool | max 4 | max 8 (user-set hard cap) |
+| db VM | e2-small | e2-medium (after the night run) |
 
 ## Data and cost
-Video data (ledger `data-ledger.csv`): exp1 2.5 GB (no video), exp2 36.0 GB (14.5 + 11.5 + 10.0), exp3 23.0 GB (10.9 + 12.1). Total 61.4 GB of the 80 GB cap. At the observed egress price this is well under the ~$15 worst case the cap was sized for. The Locust VM is destroyed by the orchestrator after the experiments.
+Video data (ledger `data-ledger.csv`): exp1 2.5 GB (no video), exp2 36.0 GB (14.5 + 11.5 + 10.0), exp3 23.0 GB (10.9 + 12.1). Total 61.4 GB of the 80 GB cap (62.5 GB with the exp1 db rerun). At the observed egress price this is well under the ~$15 worst case the cap was sized for. The Locust VM is destroyed by the orchestrator after the experiments.
 
 ## Open suggestions (need the user's decision)
-- Bigger db VM (e.g. e2-medium or e2-standard-2) and/or larger connection pools: the single biggest lever for api capacity and for > 600 viewers.
+- Done: db VM e2-medium (~1.7x api ceiling). Next levers: api HPA max above 10 together with a node cap above 8, or more than one uvicorn worker per pod.
 - API response caching for `/api/schedule` and `/api/matches` (short TTL at the edge or in the app) and more than one uvicorn worker per pod: cuts db load for read-heavy browsing.
 - Node pool max above 8 (needs the user to raise the cap; vCPU quota is 32) or larger nodes, so HPA-requested pods are not Pending.
 - Pre-warm: raise the api HPA min / node pool min before an expected peak, since scale-up is slower than a fast ramp.
