@@ -75,7 +75,7 @@ variable "gke_min_nodes" {
 
 variable "gke_max_nodes" {
   type    = number
-  default = 4
+  default = 8
 }
 
 variable "gke_disk_size_gb" {
