@@ -5,3 +5,4 @@ utc,experiment,run,peak_users,duration_s,video_gb,total_gb,cumulative_gb
 2026-12-06T02:17:52Z,exp2,baseline,400,652,14.1502,14.4748,16.9306
 2026-12-06T02:26:24Z,exp2,stress-base,800,231,11.294,11.5459,28.4765
 2026-12-06T02:34:22Z,exp2,stress-tuned,800,231,9.6959,9.9627,38.4392
+2026-12-06T02:44:47Z,exp3,cache-off,500,331,10.7343,10.916,49.3552

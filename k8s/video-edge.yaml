@@ -36,7 +36,7 @@ spec:
           valueFrom: {configMapKeyRef: {name: ninetyplus-config, key: ORIGIN_URL}}
         # on|off: segment cache in front of the origin (off only for load-test experiment 3;
         # toggle with loadtest/edge-cache.sh so the change goes through the normal deploy)
-        - {name: EDGE_CACHE, value: "off"}
+        - {name: EDGE_CACHE, value: "on"}
         resources:
           requests: {cpu: 100m, memory: 48Mi}
           limits: {cpu: 500m, memory: 128Mi}
