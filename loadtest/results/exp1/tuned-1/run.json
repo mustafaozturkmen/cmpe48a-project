@@ -1,0 +1,16 @@
+{
+ "experiment": "exp1",
+ "run": "tuned-1",
+ "target": "gcp",
+ "steps": "300:60,600:90,1000:90,1500:90,2000:90",
+ "mix": "browser=6,buyer=4,viewer=0",
+ "spawn": 60.0,
+ "max_gb": 12.0,
+ "note": "api hpa 3-10 @50%, req 300m/192Mi lim 1000m/512Mi, liveness 8s x6, nodes 2-8",
+ "edge_cache": "on",
+ "start": 1796522091.5176744,
+ "end": 1796522577.0530229,
+ "locust_exit": 1,
+ "video_gb": 0.0,
+ "total_gb": 0.7684
+}

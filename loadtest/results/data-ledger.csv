@@ -1,0 +1,4 @@
+utc,experiment,run,peak_users,duration_s,video_gb,total_gb,cumulative_gb
+2026-12-06T01:39:03Z,exp1,pilot,400,752,0.0,1.016,1.016
+2026-12-06T01:50:02Z,exp1,baseline,2000,485,0.0,0.6714,1.6874
+2026-12-06T02:02:57Z,exp1,tuned-1,2000,485,0.0,0.7684,2.4558

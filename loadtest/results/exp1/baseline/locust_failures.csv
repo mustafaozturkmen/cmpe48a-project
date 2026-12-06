@@ -1,0 +1,17 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,/api/watch/[id]/token,CatchResponseError('token 500'),188,2026-12-06T01:42:44Z,2026-12-06T01:48:32Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 500'),114,2026-12-06T01:42:33Z,2026-12-06T01:49:03Z
+POST,/api/auth/login,CatchResponseError('login 502'),409,2026-12-06T01:43:43Z,2026-12-06T01:49:10Z
+POST,/api/auth/login,CatchResponseError('login 500'),117,2026-12-06T01:42:30Z,2026-12-06T01:49:03Z
+GET,/api/me/tickets,HTTPError('500 Server Error: Internal Server Error for url: /api/me/tickets'),55,2026-12-06T01:42:37Z,2026-12-06T01:48:36Z
+GET,/api/schedule,HTTPError('502 Server Error: Bad Gateway for url: /api/schedule'),1354,2026-12-06T01:43:34Z,2026-12-06T01:49:10Z
+GET,/api/me/tickets,HTTPError('502 Server Error: Bad Gateway for url: /api/me/tickets'),60,2026-12-06T01:45:44Z,2026-12-06T01:49:09Z
+GET,/api/matches,HTTPError('500 Server Error: Internal Server Error for url: /api/matches'),354,2026-12-06T01:42:33Z,2026-12-06T01:49:03Z
+GET,/api/matches/[id],HTTPError('500 Server Error: Internal Server Error for url: /api/matches/[id]'),289,2026-12-06T01:42:31Z,2026-12-06T01:49:02Z
+POST,/api/watch/[id]/token,CatchResponseError('token 502'),537,2026-12-06T01:43:04Z,2026-12-06T01:49:10Z
+GET,/api/matches/[id],HTTPError('502 Server Error: Bad Gateway for url: /api/matches/[id]'),196,2026-12-06T01:44:16Z,2026-12-06T01:49:10Z
+GET,/api/me/tickets,HTTPError('401 Client Error: Unauthorized for url: /api/me/tickets'),89,2026-12-06T01:43:36Z,2026-12-06T01:49:04Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 502'),413,2026-12-06T01:43:28Z,2026-12-06T01:49:10Z
+GET,/api/schedule,HTTPError('500 Server Error: Internal Server Error for url: /api/schedule'),506,2026-12-06T01:42:32Z,2026-12-06T01:49:04Z
+GET,/api/matches,HTTPError('502 Server Error: Bad Gateway for url: /api/matches'),246,2026-12-06T01:44:17Z,2026-12-06T01:49:10Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 401'),269,2026-12-06T01:43:37Z,2026-12-06T01:49:03Z

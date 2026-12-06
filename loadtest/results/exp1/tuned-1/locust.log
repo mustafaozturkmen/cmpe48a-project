@@ -1,0 +1,51 @@
+Type     Name                                                                          # reqs      # fails |    Avg     Min     Max    Med |   req/s  failures/s
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+GET      / (frontend)                                                                   12454     0(0.00%) |      8       2    3831      5 |   29.71        0.00
+POST     /api/auth/login                                                                 2021  504(24.94%) |   7797      75   30029    890 |    4.82        1.20
+POST     /api/broadcasts/[id]/purchase                                                   2363  800(33.86%) |   6865       4   33569     89 |    5.64        1.91
+GET      /api/matches                                                                    6046   575(9.51%) |   7541       7   60024     48 |   14.42        1.37
+GET      /api/matches/[id]                                                               5666   446(7.87%) |   6729       6   61940     31 |   13.52        1.06
+GET      /api/me/tickets                                                                 1142  193(16.90%) |   9507       5   60013    100 |    2.72        0.46
+GET      /api/schedule                                                                  17864  1567(8.77%) |   9505       1   60042    130 |   42.62        3.74
+POST     /api/watch/[id]/token                                                           4399  814(18.50%) |   5632       8   33308     38 |   10.49        1.94
+GET      /stats/broadcasts/[id]                                                          5465     0(0.00%) |      7       3     125      7 |   13.04        0.00
+--------|----------------------------------------------------------------------------|-------|-------------|-------|-------|-------|-------|--------|-----------
+         Aggregated                                                                     57420  4899(8.53%) |   5595       1   61940     30 |  136.98       11.69
+
+Response time percentiles (approximated)
+Type     Name                                                                                  50%    66%    75%    80%    90%    95%    98%    99%  99.9% 99.99%   100% # reqs
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+GET      / (frontend)                                                                            5      6      6      6      7     19     24     27    910   3800   3800  12454
+POST     /api/auth/login                                                                       890   1800  11000  30000  30000  30000  30000  30000  30000  30000  30000   2021
+POST     /api/broadcasts/[id]/purchase                                                          89    600   2100  27000  30000  30000  30000  30000  30000  33569  33569   2363
+GET      /api/matches                                                                           48    440   1300  11000  30000  50000  60000  60000  60000  60000  60000   6046
+GET      /api/matches/[id]                                                                      31    250    990   1900  30000  31000  60000  60000  60000  61940  61940   5666
+GET      /api/me/tickets                                                                       100    880  11000  28000  30000  60000  60000  60000  60000  60000  60000   1142
+GET      /api/schedule                                                                         130    960   2900  30000  30000  60000  60000  60000  60000  60000  60000  17864
+POST     /api/watch/[id]/token                                                                  38    250   1100   2800  30000  30000  30000  30000  30000  33000  33000   4399
+GET      /stats/broadcasts/[id]                                                                  7      7      8      8      9     12     14     17     36    125    125   5465
+--------|--------------------------------------------------------------------------------|--------|------|------|------|------|------|------|------|------|------|------|------
+         Aggregated                                                                             30    100    560   1200  30000  30000  60000  60000  60000  60000  61940  57420
+
+Error report
+# occurrences      Error                                                                                               
+------------------|---------------------------------------------------------------------------------------------------------------------------------------------
+99                 POST /api/auth/login: 'login 500'                                                                   
+76                 POST /api/broadcasts/[id]/purchase: 'purchase 500'                                                  
+277                GET /api/schedule: HTTPError('500 Server Error: Internal Server Error for url: /api/schedule')      
+300                GET /api/matches: HTTPError('500 Server Error: Internal Server Error for url: /api/matches')        
+134                POST /api/watch/[id]/token: 'token 500'                                                             
+270                POST /api/broadcasts/[id]/purchase: 'purchase 401'                                                  
+210                GET /api/matches/[id]: HTTPError('500 Server Error: Internal Server Error for url: /api/matches/[id]')
+52                 GET /api/me/tickets: HTTPError('500 Server Error: Internal Server Error for url: /api/me/tickets')  
+680                POST /api/watch/[id]/token: 'token 502'                                                             
+454                POST /api/broadcasts/[id]/purchase: 'purchase 502'                                                  
+405                POST /api/auth/login: 'login 502'                                                                   
+1289               GET /api/schedule: HTTPError('502 Server Error: Bad Gateway for url: /api/schedule')                
+275                GET /api/matches: HTTPError('502 Server Error: Bad Gateway for url: /api/matches')                  
+236                GET /api/matches/[id]: HTTPError('502 Server Error: Bad Gateway for url: /api/matches/[id]')        
+67                 GET /api/me/tickets: HTTPError('401 Client Error: Unauthorized for url: /api/me/tickets')           
+1                  GET /api/schedule: ConnectionResetError(104, 'Connection reset by peer')                            
+74                 GET /api/me/tickets: HTTPError('502 Server Error: Bad Gateway for url: /api/me/tickets')            
+------------------|---------------------------------------------------------------------------------------------------------------------------------------------
+
