@@ -9,7 +9,7 @@ server {
   location = /healthz { access_log off; default_type text/plain; return 200 "ok\n"; }
 
   # Signed HLS URLs: /live/<broadcast_id>/<file>?md5=<token>&expires=<unix>
-  location ~ ^/live/(?<bid>\d+)/(?<file>.*)$ {
+  location ~ ^/live/(?<bid>\d+)/(?<file>.*(?<!\.m3u8))$ {
     secure_link $arg_md5,$arg_expires;
     secure_link_md5 "$secure_link_expires/live/$bid/ ${WATCH_TOKEN_SECRET}";
 
@@ -30,11 +30,46 @@ server {
     proxy_cache_use_stale updating;
     add_header X-Cache-Status $upstream_cache_status;
 
-    # Playlists must stay fresh: do not cache.
-    set $no_cache $edge_no_cache;
-    if ($file ~* \.m3u8$) { set $no_cache 1; }
-    proxy_no_cache $no_cache;
-    proxy_cache_bypass $no_cache;
+    proxy_no_cache $edge_no_cache;
+    proxy_cache_bypass $edge_no_cache;
+
+    # Rewrite with a trailing "?" drops the query string (md5/expires) before proxying.
+    rewrite ^ /live/$bid/$file? break;
+    proxy_pass ${ORIGIN_URL};
+    proxy_set_header Host $host;
+
+    # Playlists list plain segment names; a player resolves them relative to the playlist and drops
+    # the query, so sign every segment line here (works with any player, incl. Safari's native HLS).
+    proxy_set_header Accept-Encoding "";
+    sub_filter_types application/vnd.apple.mpegurl application/x-mpegurl audio/mpegurl;
+    sub_filter_once off;
+    sub_filter ".ts" ".ts?md5=$tok_md5&expires=$tok_expires";
+  }
+
+
+  # Playlists: same signed URLs, cached 1 s (the segment names are signed per viewer on the way out).
+  location ~ ^/live/(?<bid>\d+)/(?<file>.*\.m3u8)$ {
+    secure_link $arg_md5,$arg_expires;
+    secure_link_md5 "$secure_link_expires/live/$bid/ ${WATCH_TOKEN_SECRET}";
+
+    if ($secure_link = "")  { return 403; }
+    if ($secure_link = "0") { return 410; }
+
+    # Keep the token before the rewrite below clears the query string.
+    set $tok_md5 $arg_md5;
+    set $tok_expires $arg_expires;
+
+    # Cache key without md5/expires so all viewers share segments.
+    proxy_cache hls;
+    proxy_cache_key "$bid/$file";
+    proxy_cache_valid 200 1s;   # playlists change every 2 s: a 1 s micro-cache shields the origin
+    # whatever the origin says (the local origin sends no-cache).
+    proxy_ignore_headers Cache-Control Expires;
+    proxy_cache_lock on;
+    add_header X-Cache-Status $upstream_cache_status;
+
+    proxy_no_cache $edge_no_cache;
+    proxy_cache_bypass $edge_no_cache;
 
     # Rewrite with a trailing "?" drops the query string (md5/expires) before proxying.
     rewrite ^ /live/$bid/$file? break;
