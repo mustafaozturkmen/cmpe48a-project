@@ -86,7 +86,7 @@ variable "gke_disk_size_gb" {
 # ---------- VMs ----------
 variable "db_machine_type" {
   type    = string
-  default = "e2-small"
+  default = "e2-medium"
 }
 
 variable "origin_machine_type" {
