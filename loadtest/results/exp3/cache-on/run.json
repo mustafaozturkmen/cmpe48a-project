@@ -1,0 +1,16 @@
+{
+ "experiment": "exp3",
+ "run": "cache-on",
+ "target": "gcp",
+ "steps": "100:60,300:90,500:120",
+ "mix": "browser=0,buyer=0,viewer=1",
+ "spawn": 10.0,
+ "max_gb": 15.0,
+ "note": "EDGE_CACHE=on, api 3-10, edge 2-8 @70%",
+ "edge_cache": "on",
+ "start": 1796525388.1417444,
+ "end": 1796525719.3675625,
+ "locust_exit": 1,
+ "video_gb": 11.9023,
+ "total_gb": 12.0901
+}
