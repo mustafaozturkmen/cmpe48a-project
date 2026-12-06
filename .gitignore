@@ -38,3 +38,7 @@ dist/
 .vscode/
 .build/
 infra/terraform/backend.hcl
+
+# Load test: seeded credentials, local-only results
+loadtest/.accounts*.csv
+loadtest/results/local/
