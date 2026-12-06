@@ -1,5 +1,8 @@
 proxy_cache_path /var/cache/nginx/hls levels=1:2 keys_zone=hls:10m max_size=200m inactive=5m use_temp_path=off;
 
+# EDGE_CACHE=off (env, k8s/video-edge.yaml) sends every segment to the origin (load-test experiment 3).
+map "${EDGE_CACHE}" $edge_no_cache { off 1; default 0; }
+
 server {
   listen 8081;
 
@@ -26,7 +29,7 @@ server {
     add_header X-Cache-Status $upstream_cache_status;
 
     # Playlists must stay fresh: do not cache.
-    set $no_cache 0;
+    set $no_cache $edge_no_cache;
     if ($file ~* \.m3u8$) { set $no_cache 1; }
     proxy_no_cache $no_cache;
     proxy_cache_bypass $no_cache;

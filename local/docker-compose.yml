@@ -59,6 +59,7 @@ services:
     environment:
       WATCH_TOKEN_SECRET: ${WATCH_TOKEN_SECRET:?}
       ORIGIN_URL: http://origin:8082
+      EDGE_CACHE: ${EDGE_CACHE:-on}
     ports: ["8081:8081"]
     depends_on: [origin]
 
