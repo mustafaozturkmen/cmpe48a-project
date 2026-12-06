@@ -1,0 +1,13 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,/api/watch/[id]/token,CatchResponseError('token 500'),112,2026-12-06T02:24:53Z,2026-12-06T02:25:45Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 500'),87,2026-12-06T02:24:53Z,2026-12-06T02:25:44Z
+POST,/api/auth/login,CatchResponseError('login 502'),7,2026-12-06T02:25:27Z,2026-12-06T02:25:30Z
+POST,/api/auth/login,CatchResponseError('login 500'),40,2026-12-06T02:25:13Z,2026-12-06T02:25:24Z
+GET,/api/schedule,HTTPError('502 Server Error: Bad Gateway for url: /api/schedule'),2,2026-12-06T02:25:44Z,2026-12-06T02:25:44Z
+GET,/api/matches,HTTPError('500 Server Error: Internal Server Error for url: /api/matches'),17,2026-12-06T02:24:53Z,2026-12-06T02:25:44Z
+GET,/api/matches/[id],HTTPError('500 Server Error: Internal Server Error for url: /api/matches/[id]'),9,2026-12-06T02:24:54Z,2026-12-06T02:25:25Z
+POST,/api/watch/[id]/token,CatchResponseError('token 502'),30,2026-12-06T02:25:13Z,2026-12-06T02:25:44Z
+GET,/live/[id]/seg.ts,HTTPError('502 Server Error: Bad Gateway for url: /live/[id]/seg.ts'),1,2026-12-06T02:23:47Z,2026-12-06T02:23:47Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 502'),21,2026-12-06T02:25:13Z,2026-12-06T02:25:35Z
+GET,/api/schedule,HTTPError('500 Server Error: Internal Server Error for url: /api/schedule'),148,2026-12-06T02:24:52Z,2026-12-06T02:25:45Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 401'),76,2026-12-06T02:25:13Z,2026-12-06T02:25:46Z

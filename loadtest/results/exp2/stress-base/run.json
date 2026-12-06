@@ -1,0 +1,16 @@
+{
+ "experiment": "exp2",
+ "run": "stress-base",
+ "target": "gcp",
+ "steps": "400:60,600:60,800:60",
+ "mix": "browser=1,buyer=0,viewer=9",
+ "spawn": 15.0,
+ "max_gb": 20.0,
+ "note": "edge hpa 2-6 @60%, 50m/250m, cache on; stress",
+ "edge_cache": "on",
+ "start": 1796523752.9717057,
+ "end": 1796523984.2747853,
+ "locust_exit": 1,
+ "video_gb": 11.294,
+ "total_gb": 11.5459
+}
