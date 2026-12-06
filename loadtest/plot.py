@@ -28,6 +28,9 @@ def load(run_dir):
     t0 = meta["start"]
     h = pd.read_csv(os.path.join(run_dir, "locust_stats_history.csv"))
     h["min"] = (h["Timestamp"] - t0) / 60
+    # Locust writes 0 percentiles for windows without requests: plot those as gaps, not as 0 ms.
+    for c in ("50%", "95%"):
+        h[c] = pd.to_numeric(h[c], errors="coerce").where(lambda s: s > 0)
     agg = h[h["Name"] == "Aggregated"].copy()
     per = h[h["Name"] != "Aggregated"].copy()
     frames = []
@@ -132,7 +135,10 @@ def steps_table(run_dir, meta, agg, m):
             v = mw[mw["metric"].str.startswith(prefix)]
             return " ".join(f"{k.split('.', 1)[1]}={int(g.max())}" for k, g in v.groupby("metric")["value"]) or "-"
 
-        rps = w["Requests/s"].mean() if len(w) else 0
+        if not len(w):                      # run stopped early (data cap / failure): step never reached
+            rows.append(f"| {u} | {s} | - | - | - | - | - | - | - | - | - |")
+            continue
+        rps = w["Requests/s"].mean()
         fail = w["Failures/s"].mean() if len(w) else 0
         rows.append(f"| {u} | {s} | {rps:.1f} | {100 * fail / rps if rps else 0:.2f} | "
                     f"{w['50%'].median() if len(w) else 0:.0f} | {w['95%'].median() if len(w) else 0:.0f} | "
@@ -152,12 +158,14 @@ def compare(run_dirs, out):
     specs = [("Users", lambda a, p, m: (a["min"], a["User Count"])),
              ("Throughput (req/s)", lambda a, p, m: (a["min"], a["Requests/s"])),
              ("p95 latency, all (ms)", lambda a, p, m: (a["min"], a["95%"])),
+             ("p95 video segment latency (ms)", lambda a, p, m: _endpoint(p, "/live/[id]/seg.ts")),
              ("Failures (req/s)", lambda a, p, m: (a["min"], a["Failures/s"])),
              ("Total replicas (all HPAs)", lambda a, p, m: _sum_by_ts(m, "hpa_replicas.")),
              ("Nodes", lambda a, p, m: _metric(m, "nodes")),
              ("Origin segment requests/s (edge cache misses)", lambda a, p, m: _metric(m, "origin_seg_rps")),
+             ("Origin requests/s (all, incl. playlists)", lambda a, p, m: _metric(m, "origin_rps")),
              ("Origin VM CPU % (Cloud Monitoring)", lambda a, p, m: _metric(m, "origin_cpu_pct"))]
-    fig, axes = plt.subplots(4, 2, figsize=(13, 11), sharex=True)
+    fig, axes = plt.subplots((len(specs) + 1) // 2, 2, figsize=(13, 2.7 * ((len(specs) + 1) // 2)), sharex=True)
     for ax, (title, fn) in zip(axes.flat, specs):
         panel(ax, title, {n: fn(a, p, m) for n, (_, a, p, m) in zip(names, runs)})
     for ax in axes[-1]:
@@ -165,6 +173,11 @@ def compare(run_dirs, out):
     fig.tight_layout()
     fig.savefig(out, dpi=110)
     print(f"wrote {out}")
+
+
+def _endpoint(per, name):
+    g = per[per["Name"] == name]
+    return g["min"], g["95%"]
 
 
 def _metric(m, k):
