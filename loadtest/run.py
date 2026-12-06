@@ -214,8 +214,9 @@ def run_gcp(a, run_dir):
     env += " LOADTEST_ACCOUNTS=$HOME/lt/.accounts-gcp.csv"
     largs = " ".join(shlex.quote(x) for x in locust_args(a.host, "out/locust", a.processes or -1))
     # Detached, so a dropped ssh session does not kill the run; poll for the exit marker.
-    ssh(f"cd lt && (ulimit -n 65535 2>/dev/null; {env} nohup /opt/locust/bin/locust -f locustfile.py {largs} "
-        f"> out/locust.log 2>&1; echo $? > out/exit) > /dev/null 2>&1 < /dev/null &")
+    inner = (f"cd ~/lt && ulimit -n 65535 2>/dev/null; {env} /opt/locust/bin/locust -f locustfile.py {largs} "
+             f"> out/locust.log 2>&1; echo $? > out/exit")
+    ssh(f"setsid nohup bash -c {shlex.quote(inner)} > /dev/null 2>&1 < /dev/null &")
     total = sum(t for _, t in parse_steps(a.steps))
     deadline = time.time() + total + 600
     rc = None
