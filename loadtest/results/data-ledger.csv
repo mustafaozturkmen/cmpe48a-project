@@ -8,3 +8,5 @@ utc,experiment,run,peak_users,duration_s,video_gb,total_gb,cumulative_gb
 2026-12-06T02:44:47Z,exp3,cache-off,500,331,10.7343,10.916,49.3552
 2026-12-06T02:55:19Z,exp3,cache-on,500,331,11.9023,12.0901,61.4453
 2026-12-06T10:56:42Z,exp1,tuned-db,2000,436,0.0,1.0055,62.4508
+2026-12-12T12:10:21Z,exp5,spike-cold,800,467,0.0,0.943,63.3938
+2026-12-12T12:22:57Z,exp5,spike-prewarm,800,466,0.0,1.0841,64.4779

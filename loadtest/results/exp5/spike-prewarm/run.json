@@ -1,0 +1,16 @@
+{
+ "experiment": "exp5",
+ "run": "spike-prewarm",
+ "target": "gcp",
+ "steps": "50:120,800:300",
+ "mix": "browser=6,buyer=4,viewer=0",
+ "spawn": 200,
+ "max_gb": 2,
+ "note": "final config but api hpa min temporarily 10 (pre-warmed); nodes 8",
+ "edge_cache": "on",
+ "start": 1797077711.2019234,
+ "end": 1797078177.7953742,
+ "locust_exit": 1,
+ "video_gb": 0.0,
+ "total_gb": 1.0841
+}

@@ -1,0 +1,16 @@
+{
+ "experiment": "exp5",
+ "run": "spike-cold",
+ "target": "gcp",
+ "steps": "50:120,800:300",
+ "mix": "browser=6,buyer=4,viewer=0",
+ "spawn": 200,
+ "max_gb": 2,
+ "note": "final config, api hpa 3-10 @50% at 3 pods (cold); nodes at start: 8",
+ "edge_cache": "on",
+ "start": 1797076953.0919013,
+ "end": 1797077421.0683005,
+ "locust_exit": 1,
+ "video_gb": 0.0,
+ "total_gb": 0.943
+}

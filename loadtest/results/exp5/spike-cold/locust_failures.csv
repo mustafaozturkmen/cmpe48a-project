@@ -1,0 +1,17 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,/api/watch/[id]/token,CatchResponseError('token 500'),56,2026-12-12T12:05:22Z,2026-12-12T12:07:57Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 500'),17,2026-12-12T12:05:09Z,2026-12-12T12:07:57Z
+POST,/api/auth/login,CatchResponseError('login 502'),79,2026-12-12T12:05:24Z,2026-12-12T12:08:42Z
+POST,/api/auth/login,CatchResponseError('login 500'),32,2026-12-12T12:05:08Z,2026-12-12T12:07:57Z
+GET,/api/me/tickets,HTTPError('500 Server Error: Internal Server Error for url: /api/me/tickets'),21,2026-12-12T12:05:09Z,2026-12-12T12:07:57Z
+GET,/api/schedule,HTTPError('502 Server Error: Bad Gateway for url: /api/schedule'),335,2026-12-12T12:05:29Z,2026-12-12T12:08:43Z
+GET,/api/me/tickets,HTTPError('502 Server Error: Bad Gateway for url: /api/me/tickets'),28,2026-12-12T12:05:33Z,2026-12-12T12:08:43Z
+GET,/api/matches,HTTPError('500 Server Error: Internal Server Error for url: /api/matches'),97,2026-12-12T12:05:08Z,2026-12-12T12:07:57Z
+GET,/api/matches/[id],HTTPError('500 Server Error: Internal Server Error for url: /api/matches/[id]'),104,2026-12-12T12:05:09Z,2026-12-12T12:07:57Z
+POST,/api/watch/[id]/token,CatchResponseError('token 502'),253,2026-12-12T12:05:28Z,2026-12-12T12:09:47Z
+GET,/api/matches/[id],HTTPError('502 Server Error: Bad Gateway for url: /api/matches/[id]'),38,2026-12-12T12:05:54Z,2026-12-12T12:08:43Z
+GET,/api/me/tickets,HTTPError('401 Client Error: Unauthorized for url: /api/me/tickets'),13,2026-12-12T12:05:39Z,2026-12-12T12:08:36Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 502'),131,2026-12-12T12:05:22Z,2026-12-12T12:08:42Z
+GET,/api/schedule,HTTPError('500 Server Error: Internal Server Error for url: /api/schedule'),99,2026-12-12T12:05:06Z,2026-12-12T12:06:25Z
+GET,/api/matches,HTTPError('502 Server Error: Bad Gateway for url: /api/matches'),33,2026-12-12T12:05:35Z,2026-12-12T12:08:40Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 401'),57,2026-12-12T12:05:38Z,2026-12-12T12:08:43Z
