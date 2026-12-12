@@ -6,6 +6,8 @@ CMPE 48A (Cloud Computing) term project. **90+** is a small pay-per-view streami
 
 *Architecture as deployed. The full write-up (components, deployment, six load-test experiments, cost) is in the [final report](docs/REPORT.md); the Phase 1 design notes and cost estimate are in the [Wiki](https://github.com/mustafaozturkmen/cmpe48a-project/wiki).*
 
+**Demo video (81 s, silent with captions):** <https://drive.google.com/file/d/1YwuL8rK8mVQgWOaKDk4j2BiuIXhPg2gV/view?usp=sharing>
+
 ## Components
 
 | Component | Where | Source | What it does |
