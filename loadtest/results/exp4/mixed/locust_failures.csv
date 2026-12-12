@@ -1,0 +1,15 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,/api/watch/[id]/token,CatchResponseError('token 500'),27,2026-12-12T12:56:09Z,2026-12-12T12:57:36Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 500'),18,2026-12-12T12:56:08Z,2026-12-12T12:57:36Z
+POST,/api/auth/login,CatchResponseError('login 502'),19,2026-12-12T12:56:33Z,2026-12-12T12:56:55Z
+POST,/api/auth/login,CatchResponseError('login 500'),5,2026-12-12T12:56:09Z,2026-12-12T12:57:36Z
+GET,/api/me/tickets,HTTPError('500 Server Error: Internal Server Error for url: /api/me/tickets'),3,2026-12-12T12:57:22Z,2026-12-12T12:57:35Z
+GET,/api/matches,HTTPError('500 Server Error: Internal Server Error for url: /api/matches'),46,2026-12-12T12:56:08Z,2026-12-12T12:57:36Z
+GET,/ (frontend),"ConnectionResetError(104, 'Connection reset by peer')",1,2026-12-12T12:55:08Z,2026-12-12T12:55:08Z
+GET,/api/matches/[id],HTTPError('500 Server Error: Internal Server Error for url: /api/matches/[id]'),36,2026-12-12T12:56:09Z,2026-12-12T12:57:36Z
+POST,/api/watch/[id]/token,CatchResponseError('token 502'),70,2026-12-12T12:55:55Z,2026-12-12T12:56:57Z
+GET,/api/me/tickets,HTTPError('401 Client Error: Unauthorized for url: /api/me/tickets'),8,2026-12-12T12:56:36Z,2026-12-12T12:57:12Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 502'),16,2026-12-12T12:56:28Z,2026-12-12T12:56:56Z
+GET,/api/schedule,HTTPError('500 Server Error: Internal Server Error for url: /api/schedule'),74,2026-12-12T12:56:08Z,2026-12-12T12:57:36Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 401'),114,2026-12-12T12:56:20Z,2026-12-12T12:57:33Z
+GET,/live/[id]/index.m3u8,CatchResponseError('playlist 0'),2,2026-12-12T12:55:09Z,2026-12-12T12:55:09Z

@@ -1,0 +1,16 @@
+{
+ "experiment": "exp4",
+ "run": "mixed",
+ "target": "gcp",
+ "steps": "100:90,300:100,600:100,900:100,1200:100",
+ "mix": "browser=6,buyer=2,viewer=2",
+ "spawn": 20,
+ "max_gb": 11,
+ "note": "final config (db e2-medium, api hpa 3-10 @50%, edge 2-8 @70%, node max 8), mix 6:2:2",
+ "edge_cache": "on",
+ "start": 1797079754.4267552,
+ "end": 1797080290.4449854,
+ "locust_exit": 1,
+ "video_gb": 7.3304,
+ "total_gb": 9.0174
+}
