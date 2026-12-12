@@ -2,7 +2,9 @@
 
 CMPE 48A (Cloud Computing) term project. **90+** is a small pay-per-view streaming site: users register, buy a ticket for a live match, and watch it as an HLS stream with live match stats. The matches are "fake live": pre-recorded clips (Big Buck Bunny, see `data/ATTRIBUTION.md`) with generated fake events, replayed in real time by an ffmpeg origin. The page and API run on **GKE**, the database and the video origin run on **Compute Engine VMs**, the broadcast lifecycle and the budget guard run on **Cloud Functions**, and everything is created with **Terraform**. It is load-tested with **Locust**.
 
-Architecture diagram, design notes and cost estimate (Phase 1 design) are in the [Wiki](https://github.com/mustafaozturkmen/cmpe48a-project/wiki). The diagram there is the tentative Phase 1 version; the component table below describes what is actually deployed.
+![Architecture](docs/img/fig-architecture.png)
+
+*Architecture as deployed. The full write-up (components, deployment, six load-test experiments, cost) is in the [final report](docs/REPORT.md); the Phase 1 design notes and cost estimate are in the [Wiki](https://github.com/mustafaozturkmen/cmpe48a-project/wiki).*
 
 ## Components
 
