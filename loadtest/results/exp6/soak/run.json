@@ -1,0 +1,16 @@
+{
+ "experiment": "exp6",
+ "run": "soak",
+ "target": "gcp",
+ "steps": "300:1320",
+ "mix": "browser=6,buyer=4,viewer=0",
+ "spawn": 10,
+ "max_gb": 3,
+ "note": "final config, api hpa 3-10 @50%, steady 300 users 22 min",
+ "edge_cache": "on",
+ "start": 1797078293.5199854,
+ "end": 1797079640.242156,
+ "locust_exit": 1,
+ "video_gb": 0.0,
+ "total_gb": 3.0025
+}

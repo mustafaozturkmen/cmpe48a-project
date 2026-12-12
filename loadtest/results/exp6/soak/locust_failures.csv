@@ -1,0 +1,6 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+GET,/api/me/tickets,"ConnectionResetError(104, 'Connection reset by peer')",1,2026-12-12T12:29:44Z,2026-12-12T12:29:44Z
+GET,/api/schedule,HTTPError('502 Server Error: Bad Gateway for url: /api/schedule'),1,2026-12-12T12:25:19Z,2026-12-12T12:25:19Z
+GET,/ (frontend),"ConnectionResetError(104, 'Connection reset by peer')",1,2026-12-12T12:29:40Z,2026-12-12T12:29:40Z
+POST,/api/watch/[id]/token,CatchResponseError('token 502'),1,2026-12-12T12:31:36Z,2026-12-12T12:31:36Z
+POST,/api/broadcasts/[id]/purchase,CatchResponseError('purchase 502'),1,2026-12-12T12:25:38Z,2026-12-12T12:25:38Z
