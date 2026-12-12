@@ -12,6 +12,10 @@ resource "google_compute_disk" "db" {
   type  = "pd-balanced"
   size  = 10
   image = data.google_compute_image.ubuntu.self_link
+  # A newer image in the family must never replace an existing disk (it would wipe its data).
+  lifecycle {
+    ignore_changes = [image]
+  }
   labels = {
     component = "db"
   }
@@ -66,6 +70,10 @@ resource "google_compute_disk" "origin" {
   type  = "pd-balanced"
   size  = 20 # two 480p matches + HLS window
   image = data.google_compute_image.ubuntu.self_link
+  # A newer image in the family must never replace an existing disk (it would wipe its data).
+  lifecycle {
+    ignore_changes = [image]
+  }
   labels = {
     component = "origin"
   }
@@ -121,6 +129,10 @@ resource "google_compute_disk" "locust" {
   type  = "pd-balanced"
   size  = 10
   image = data.google_compute_image.ubuntu.self_link
+  # A newer image in the family must never replace an existing disk (it would wipe its data).
+  lifecycle {
+    ignore_changes = [image]
+  }
   labels = {
     component = "locust"
   }
