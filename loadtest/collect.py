@@ -2,7 +2,7 @@
 """Metrics collector: samples the system every --interval s and appends rows ts,metric,value to a CSV.
 
   gcp:   kubectl HPA replicas + CPU%, pods per app (ready/pending), nodes (total/ready), kubectl top
-         (node CPU %, pod CPU millicores per app), origin request rate (origin-vm nginx access log over IAP ssh)
+         (node CPU/memory %, pod CPU millicores and memory Mi per app), origin request rate (origin-vm nginx access log over IAP ssh)
   local: docker stats CPU % per container, origin request rate (origin container log)
 Anything that fails is skipped (the row is just missing). Stdlib only. Stops on SIGTERM/SIGINT.
 
@@ -40,6 +40,13 @@ def app_of(pod):
 
 def cpu_m(s):
     return float(s[:-1]) if s.endswith("m") else float(s) * 1000
+
+
+def mem_mi(s):
+    for suf, k in (("Ki", 1 / 1024), ("Mi", 1), ("Gi", 1024)):
+        if s.endswith(suf):
+            return float(s[:-2]) * k
+    return float(s) / 2 ** 20
 
 
 # ---------- GKE ----------
@@ -91,14 +98,24 @@ def k_top():
                 and l.split()[2].endswith("%")]
         if pcts:
             rows += [("node_cpu_pct_avg", sum(pcts) / len(pcts)), ("node_cpu_pct_max", max(pcts))]
+        mem = [float(l.split()[4].rstrip("%")) for l in out.splitlines() if len(l.split()) >= 5
+               and l.split()[4].endswith("%")]
+        if mem:
+            rows += [("node_mem_pct_avg", sum(mem) / len(mem)), ("node_mem_pct_max", max(mem))]
     out = sh(["kubectl", "-n", NS, "top", "pods", "--no-headers"])
     if out:
-        per = {}
+        per, mem, cnt = {}, {}, {}
         for l in out.splitlines():
             f = l.split()
             if len(f) >= 3:
-                per[app_of(f[0])] = per.get(app_of(f[0]), 0) + cpu_m(f[1])
+                a = app_of(f[0])
+                per[a] = per.get(a, 0) + cpu_m(f[1])
+                mem[a] = mem.get(a, 0) + mem_mi(f[2])
+                cnt[a] = cnt.get(a, 0) + 1
         rows += [(f"pod_cpu_m.{a}", v) for a, v in per.items()]
+        # memory: total per app (Mi) and average per pod (Mi), the leak signal
+        rows += [(f"pod_mem_mi.{a}", v) for a, v in mem.items()]
+        rows += [(f"pod_mem_mi_avg.{a}", mem[a] / cnt[a]) for a in mem]
     return rows
 
 

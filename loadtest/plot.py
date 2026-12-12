@@ -2,7 +2,7 @@
 """Charts + step table for one run, or a comparison of several runs.
 
   loadtest/.venv/bin/python loadtest/plot.py <run_dir>                     -> <run_dir>/charts.png, steps.md
-  loadtest/.venv/bin/python loadtest/plot.py --compare <run_dir> <run_dir>... --out <file.png>
+  loadtest/.venv/bin/python loadtest/plot.py --compare <run_dir> <run_dir>... --out <file.png> [--kind spike]
 
 Inputs per run: locust_stats_history.csv (Locust), metrics.csv (collect.py), monitoring.csv (gcp, optional).
 One panel per measure (no dual axes); x = minutes since the run started.
@@ -65,7 +65,8 @@ def panel(ax, title, curves, ylabel=""):
 def single(run_dir):
     meta, agg, per, m = load(run_dir)
     p = {}
-    for name in ("hpa_replicas.", "pod_cpu_m.", "hpa_cpu_pct.", "container_cpu_pct.", "lb_rps."):
+    for name in ("hpa_replicas.", "pod_cpu_m.", "hpa_cpu_pct.", "container_cpu_pct.", "lb_rps.",
+                 "pod_mem_mi_avg."):
         p[name] = {k.split(".", 1)[1]: (g["min"], g["value"]) for k, g in series(m, name).items()}
 
     def one(k):
@@ -88,6 +89,11 @@ def single(run_dir):
                                  "pending pods": one("pods_pending")}, ""))
         panels.append(("HPA CPU (% of request)", p["hpa_cpu_pct."], "%"))
         panels.append(("Node CPU (%)", {"avg": one("node_cpu_pct_avg"), "max": one("node_cpu_pct_max")}, "%"))
+        if (m["metric"] == "node_mem_pct_avg").any():
+            panels.append(("Node memory (% of allocatable)", {"avg": one("node_mem_pct_avg"),
+                                                             "max": one("node_mem_pct_max")}, "%"))
+        if p["pod_mem_mi_avg."]:
+            panels.append(("Pod memory, average per pod (MiB)", p["pod_mem_mi_avg."], "MiB"))
     if p["container_cpu_pct."]:
         panels.append(("Container CPU (% of a core, local)", p["container_cpu_pct."], "%"))
     panels.append(("Origin requests/s (playlists are never cached)",
@@ -96,6 +102,9 @@ def single(run_dir):
         panels.append(("Origin VM (Cloud Monitoring)", {"sent MB/s": one("origin_sent_MBps")}, "MB/s"))
         panels.append(("VM CPU (Cloud Monitoring, %)", {"origin": one("origin_cpu_pct"),
                                                          "db": one("db_cpu_pct")}, "%"))
+    if (m["metric"] == "db_mem_MB").any():
+        panels.append(("VM memory used (Cloud Monitoring, MB)", {"origin": one("origin_mem_MB"),
+                                                                 "db": one("db_mem_MB")}, "MB"))
     if p["lb_rps."]:
         panels.append(("Load balancer req/s per backend", p["lb_rps."], "req/s"))
 
@@ -115,6 +124,38 @@ def single(run_dir):
     fig.savefig(out, dpi=110)
     print(f"wrote {out}")
     steps_table(run_dir, meta, agg, m)
+    if len(meta["steps"].split(",")) == 1:
+        windows_table(run_dir, meta, agg, m)
+
+
+def windows_table(run_dir, meta, agg, m, every=4.0):
+    """Single long step (soak): one row per `every` minutes, skipping the first window (ramp)."""
+    u, s = meta["steps"].split(":")
+    end = float(s) / 60
+    rows, a = [], every / 2
+    while a < end - 0.5:
+        b = min(a + every, end)
+        w = agg[(agg["min"] >= a) & (agg["min"] < b)]
+        mw = m[(m["min"] >= a) & (m["min"] < b)]
+
+        def mean(metric, fmt="{:.0f}"):
+            v = mw[mw["metric"] == metric]["value"]
+            return fmt.format(v.mean()) if len(v) else "-"
+
+        rps = w["Requests/s"].mean() if len(w) else 0
+        fail = w["Failures/s"].mean() if len(w) else 0
+        rows.append(f"| {a:.0f}-{b:.0f} | {rps:.1f} | {100 * fail / rps if rps else 0:.2f} | "
+                    f"{w['50%'].median():.0f} | {w['95%'].median():.0f} | {mean('hpa_replicas.api')} | "
+                    f"{mean('nodes')} | {mean('node_cpu_pct_avg')} | {mean('node_mem_pct_avg')} | "
+                    f"{mean('pod_cpu_m.api')} | {mean('pod_mem_mi_avg.api')} | {mean('pod_mem_mi_avg.live-stats')} | "
+                    f"{mean('db_cpu_pct')} | {mean('db_mem_MB')} | {mean('origin_mem_MB')} |")
+        a = b
+    hdr = ("| minutes | req/s | fail % | p50 ms | p95 ms | api pods | nodes | node CPU % | node mem % | "
+           "api CPU m (all pods) | api MiB/pod | live-stats MiB/pod | db CPU % | db mem MB | origin mem MB |\n"
+           "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    txt = (f"\n## Drift over time ({every:.0f}-minute windows, {u} users)\n\n" + hdr + "\n" + "\n".join(rows) + "\n")
+    open(os.path.join(run_dir, "steps.md"), "a").write(txt)
+    print(txt)
 
 
 def steps_table(run_dir, meta, agg, m):
@@ -152,10 +193,24 @@ def steps_table(run_dir, meta, agg, m):
     print(txt)
 
 
-def compare(run_dirs, out):
+SPIKE_SPECS = [
+    ("Users", lambda a, p, m: (a["min"], a["User Count"])),
+    ("Throughput (req/s)", lambda a, p, m: (a["min"], a["Requests/s"])),
+    ("Failures (req/s)", lambda a, p, m: (a["min"], a["Failures/s"])),
+    ("p95 latency, all (ms)", lambda a, p, m: (a["min"], a["95%"])),
+    ("api replicas (HPA current)", lambda a, p, m: _metric(m, "hpa_replicas.api")),
+    ("api pods ready", lambda a, p, m: _metric(m, "pods_ready.api")),
+    ("Pending pods", lambda a, p, m: _metric(m, "pods_pending")),
+    ("Nodes", lambda a, p, m: _metric(m, "nodes")),
+    ("api HPA CPU (% of request)", lambda a, p, m: _metric(m, "hpa_cpu_pct.api")),
+    ("db VM CPU % (Cloud Monitoring)", lambda a, p, m: _metric(m, "db_cpu_pct")),
+]
+
+
+def compare(run_dirs, out, kind="video"):
     runs = [load(d) for d in run_dirs]
     names = [f"{r[0]['experiment']}/{r[0]['run']}" for r in runs]
-    specs = [("Users", lambda a, p, m: (a["min"], a["User Count"])),
+    specs = SPIKE_SPECS if kind == "spike" else [("Users", lambda a, p, m: (a["min"], a["User Count"])),
              ("Throughput (req/s)", lambda a, p, m: (a["min"], a["Requests/s"])),
              ("p95 latency, all (ms)", lambda a, p, m: (a["min"], a["95%"])),
              ("p95 video segment latency (ms)", lambda a, p, m: _endpoint(p, "/live/[id]/seg.ts")),
@@ -195,9 +250,11 @@ if __name__ == "__main__":
     ap.add_argument("run_dirs", nargs="+")
     ap.add_argument("--compare", action="store_true")
     ap.add_argument("--out", default="compare.png")
+    ap.add_argument("--kind", choices=["video", "spike"], default="video",
+                    help="compare panels: video (exp2/3 style) or spike (api replicas, pending pods, nodes)")
     a = ap.parse_args()
     if a.compare:
-        compare(a.run_dirs, a.out)
+        compare(a.run_dirs, a.out, a.kind)
     else:
         for d in a.run_dirs:
             single(d)

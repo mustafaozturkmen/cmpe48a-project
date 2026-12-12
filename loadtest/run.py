@@ -7,7 +7,8 @@
   python3 loadtest/run.py monitoring <run_dir>       # (re)fetch Cloud Monitoring for a finished gcp run
   python3 loadtest/run.py verify-cache [--target gcp] # buy+token, fetch one segment twice, print X-Cache-Status
 
-Experiments (presets; every value can be overridden): smoke, exp1 (api), exp2 (video), exp3 (edge cache).
+Experiments (presets; every value can be overridden): smoke, exp1 (api), exp2 (video), exp3 (edge cache),
+exp4 (final config, mixed), exp5 (spike), exp6 (soak).
 Per run it: starts the collector (metrics.csv), runs headless Locust with the step shape
 (local: on this machine; gcp: on ninetyplus-locust-vm over IAP ssh with all its cores), copies the
 Locust CSVs back, fetches Cloud Monitoring (gcp), writes the data ledger row (gcp), and plots.
@@ -43,6 +44,13 @@ PRESETS = {
     "exp2": dict(mix="browser=1,buyer=0,viewer=9", steps="25:120,50:180,100:180,150:180",
                  spawn=5, max_gb=12),
     "exp3": dict(mix="browser=0,buyer=0,viewer=1", steps="40:120,80:300", spawn=5, max_gb=8),
+    # exp4: final config, realistic mix, stepped until it saturates (~9.3 GB video estimate)
+    "exp4": dict(mix="browser=6,buyer=2,viewer=2", steps="100:90,300:100,600:100,900:100,1200:100",
+                 spawn=20, max_gb=11),
+    # exp5: spike 50 -> 800 users in ~4 s, hold 5 min (no viewers)
+    "exp5": dict(mix="browser=6,buyer=4,viewer=0", steps="50:120,800:300", spawn=200, max_gb=2),
+    # exp6: soak, steady 300 users for 22 min (no viewers)
+    "exp6": dict(mix="browser=6,buyer=4,viewer=0", steps="300:1320", spawn=10, max_gb=3),
 }
 
 
@@ -134,6 +142,11 @@ def monitoring(run_dir):
                              'metric.labels.instance_name="ninetyplus-origin-vm"', "ALIGN_RATE", None, None),
         "db_cpu_pct": ('metric.type="compute.googleapis.com/instance/cpu/utilization" AND '
                        'metric.labels.instance_name="ninetyplus-db-vm"', "ALIGN_MEAN", None, None),
+        # guest memory in use (balloon driver, no Ops Agent needed)
+        "db_mem_MB": ('metric.type="compute.googleapis.com/instance/memory/balloon/ram_used" AND '
+                      'metric.labels.instance_name="ninetyplus-db-vm"', "ALIGN_MEAN", None, None),
+        "origin_mem_MB": ('metric.type="compute.googleapis.com/instance/memory/balloon/ram_used" AND '
+                          'metric.labels.instance_name="ninetyplus-origin-vm"', "ALIGN_MEAN", None, None),
         "lb_rps": ('metric.type="loadbalancing.googleapis.com/https/request_count"', "ALIGN_RATE",
                    "REDUCE_SUM", "resource.label.backend_target_name"),
     }
@@ -169,7 +182,7 @@ def monitoring(run_dir):
                     v = float(v)
                     if name.endswith("_pct"):
                         v *= 100
-                    if name.endswith("_MBps"):
+                    if name.endswith("_MBps") or name.endswith("_MB"):
                         v /= 1e6
                     w.writerow([f"{t:.0f}", name + suffix, f"{v:.4f}"])
                     n += 1
@@ -363,7 +376,7 @@ def verify_cache(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("experiment", help="smoke|exp1|exp2|exp3|<custom name>|ledger|monitoring|verify-cache")
+    ap.add_argument("experiment", help="smoke|exp1..exp6|<custom name>|ledger|monitoring|verify-cache")
     ap.add_argument("run_dir", nargs="?")
     ap.add_argument("--target", choices=["local", "gcp"], default="local")
     ap.add_argument("--run", help="run name (default: timestamp), e.g. baseline, tuned-1, cache-off")
