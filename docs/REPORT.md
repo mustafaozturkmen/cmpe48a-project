@@ -5,7 +5,7 @@ Mustafa Öztürkmen · 2021400279 · 12 December 2026
 
 | | |
 |---|---|
-| Demo video (≤ 2 min) | **VIDEO_LINK** |
+| Demo video (81 s, silent with captions) | [https://drive.google.com/file/d/1YwuL8rK8mVQgWOaKDk4j2BiuIXhPg2gV/view?usp=sharing](https://drive.google.com/file/d/1YwuL8rK8mVQgWOaKDk4j2BiuIXhPg2gV/view?usp=sharing) |
 | GitHub repository | <https://github.com/mustafaozturkmen/cmpe48a-project> |
 | Load-test data | [`loadtest/results/`](https://github.com/mustafaozturkmen/cmpe48a-project/tree/main/loadtest/results) (raw CSVs, Locust HTML reports, per-experiment summaries) |
 | Presentation slides | [`docs/90plus-presentation.pdf`](https://github.com/mustafaozturkmen/cmpe48a-project/blob/main/docs/90plus-presentation.pdf) |
