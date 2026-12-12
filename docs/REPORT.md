@@ -305,30 +305,70 @@ Both plans fit in the $300 trial credit; even the worst case uses about half of 
 
 ### 5.2 Actual spend
 
-The Cloud Billing report shows **₺3,347.93 for 1–12 December 2026**. At the rate used throughout the project (1 USD ≈ 51 TRY), that is **≈ $66, about 22% of the $300 trial credit**. Before December the project only had the Phase 1 work and no running stack. Billing data lags by up to a day, so the last load tests of 12 December may be only partly included; the total stays well inside the credit either way.
+**Source.** Cloud Billing sends a notification for each budget to Pub/Sub several times a day. The `budget-guard` function logs each one (budget name, cost so far, budget amount). Reading those logs with `gcloud logging read` gives the real cost curve; the budget settings come from `gcloud billing budgets list`. Budgets count cost **before credits**, so these figures are the gross cost and include charges that the GKE free tier covers.
 
-| | Estimate, realistic | Estimate, worst case | Actual (1–12 Dec) |
-|---|---:|---:|---:|
-| Total | ≈ $45 | ≈ $161 | ≈ $66 (₺3,347.93) |
-| Share of the $300 credit | 15% | 54% | 22% |
+| Date (2026) | Cost since 5 Dec (TRY) | Added that day (TRY) |
+|---|---:|---:|
+| 5 Dec (stack created) | 0.29 | 0 |
+| 6 Dec (experiments 1–3) | 497.24 | 497 |
+| 7 Dec (presentation) | 1,029.95 | 533 |
+| 8 Dec | 1,463.90 | 434 |
+| 9 Dec | 2,023.50 | 560 |
+| 10 Dec | 2,551.21 | 528 |
+| 11 Dec | 3,038.34 | 487 |
+| 12 Dec (experiments 4–6), last notification 20:18 | **3,478.39** | 440 so far |
 
-The actual spend is above the realistic estimate for three reasons:
-- **More nodes.** The load tests showed that the cluster needed more capacity than estimated. The node pool maximum went from 4 to 8, and it ran at 8 e2-medium nodes during most experiments.
-- **Longer uptime.** The stack stayed up continuously from the evening of 11 December to keep the system available for the final tests and the demo video. The estimate assumed it would be destroyed between short sessions.
-- **More test traffic.** Six experiments in 13 runs, with an e2-standard-4 Locust VM, sent 1.35 million requests and 76.5 GB of test traffic (mostly video egress).
+**Total: ₺3,478.39 ≈ $68** (at 1 USD ≈ 51 TRY). The Billing console report for 1–12 December shows almost the same figure, ₺3,347.93; it was read a little earlier and billing data lags by a few hours.
 
-Running the full stack 24/7 costs roughly $4–5 a day, so it is destroyed with `scripts/tf.sh destroy` when it is not needed.
+![Cost](img/fig-cost.png)
+*Figure 8. Cumulative cost from the budget notifications, with the monthly e-mail alert levels and the credit-guard trigger.*
 
-### 5.3 How the budget is enforced
+### 5.3 Where the money goes
 
-- **Destroy between sessions.** Development ran mostly on the local Docker Compose copy of the stack, and the GCP stack is destroyed with Terraform when it is not needed. The Locust VM exists only during tests.
-- **Data cap on load tests.** An 80 GB video-egress cap, tracked per run in `loadtest/results/data-ledger.csv`.
-- **Monthly e-mail alerts** at $30, $60 and $80 (budget `ninetyplus-budget-monthly`; notification only).
-- **Credit guard** (`ninetyplus-budget-credit-guard` → Pub/Sub → `ninetyplus-fn-budget-guard`): when only $10 of credit is left, it stops the labelled VMs and scales GKE to 0 nodes. Nothing is deleted, and `terraform apply` brings it back.
+The cost grows by an almost constant ~₺500 (≈ $10) a day. That is the price of keeping the stack up around the clock from 6 December, through the experiments, the presentation and the demo video. A `gcloud` inventory of what is running, priced at the list prices from 5.1, explains it:
+
+| Resource (running now) | Quantity | ≈ $ / day |
+|---|---|---:|
+| GKE nodes, e2-medium | 4 (autoscaler range 2–8; 8 during the load tests) | 3.54 |
+| GKE management fee | 1 zonal cluster | 2.40 (covered by the GKE free tier, but counted by the budget) |
+| db-vm e2-medium + origin-vm e2-small | 2 | 1.33 |
+| Persistent disks, pd-balanced | 6 disks, 150 GB | 0.50 |
+| Load balancer forwarding rule | 1 | 0.60 |
+| Static external IPs + Cloud NAT | 2 IPs, NAT for 6 VMs | ≈ 0.45 |
+| Cloud Functions, Scheduler, Storage, Artifact Registry | 3 functions, < 0.1 GB stored | ≈ 0 |
+| **Always-on total** | | **≈ 8.8 / day ≈ ₺450** |
+
+The rest of the daily ~₺500 is test and demo traffic. Six experiments (13 runs, 1.35 million requests) moved 76.5 GB through the load balancer, mostly video, and the e2-standard-4 Locust VM ran only during the tests.
+
+Compared with the Phase 1 estimate, the realistic plan (≈ $45) assumed the stack would be destroyed between short sessions, with 2 nodes. The project instead kept it up for 7 days with 4–8 nodes, which is the worst-case pattern for a shorter period. The worst-case estimate of ≈ $161 for 6 weeks always on works out to ≈ $3.8 a day for compute, LB and NAT. The measured ≈ $8.8 a day is higher, because the final system needs 4 nodes plus a bigger DB VM instead of 2 nodes, and because the budget also counts the GKE management fee.
+
+### 5.4 Budgets, alerts and the $300 limit
+
+Read with `gcloud billing budgets list`:
+
+| Budget | Amount | Period | Thresholds | Action |
+|---|---|---|---|---|
+| `ninetyplus-budget-monthly` | ₺4,080 (≈ $80) | calendar month | 37.5% / 75% / 100% (= $30 / $60 / $80) | e-mail only |
+| `ninetyplus-budget-credit-guard` | ₺9,506 (the credit left on 5 Dec, ≈ $186) | 5 Dec 2026 – 31 Mar 2027 | 50% / 90% / 94.6% (= ₺9,000, i.e. ~$10 left) | Pub/Sub → `budget-guard` stops the labelled VMs and scales GKE to 0 |
+
+**Status on 12 December:**
+- December's cost (₺3,478) has crossed the $30 and $60 thresholds, which send the default e-mail alerts to the billing admins. The $80 threshold is at ₺4,080.
+- The credit guard is at **37% of its budget**. About **₺6,028 (≈ $118) of credit is left** before it stops compute.
+- At the measured ~₺500 a day, an untouched stack would reach the guard in about 12 days. Without the guard it would use up the credit a few days later. This is why the guard exists, and why the plan is to destroy the stack with `scripts/tf.sh destroy` once the project has been graded.
+
+**Against the $300 trial credit:** the project used ≈ $68 (≈ 23% of $300). Together with the earlier course homework on the same account (≈ $114 before 5 Dec), the account has used ≈ $182 of $300. Everything stayed inside the trial credit, and nothing was paid out of pocket.
+
+### 5.5 How the budget is enforced
+
+- **Local first.** Development ran on the local Docker Compose copy of the stack. Before 5 December nothing ran on GCP, and the Locust VM existed only during tests.
+- **Data cap on load tests.** An 80 GB cap on test traffic, tracked per run in `loadtest/results/data-ledger.csv`. `run.py` refuses any run whose estimate does not fit.
+- **Monthly e-mail alerts** at $30, $60 and $80 (the first two thresholds were crossed in December).
+- **Credit guard.** When only ~$10 of credit is left, it stops the VMs and scales GKE to 0. It deletes nothing, and `terraform apply` brings everything back.
+- **Lesson.** An always-on stack costs ~$10 a day here, much more than the per-hour prices suggest, because 4+ nodes, two VMs, the LB, NAT and the management fee all run around the clock. Destroying it between sessions, which Terraform makes a 5-minute job, is the most effective cost control.
 
 ## 6. Conclusion
 
-90+ combines GKE (autoscaled stateless services behind one load balancer), Compute Engine VMs (database and live origin, plus a temporary load generator) and Cloud Functions (scheduling, upload handling, budget protection). Everything is defined in Terraform and can be rebuilt with a handful of scripts. The load tests changed the design rather than just measuring it. They showed that the shared database, not the pods, limited the api, and one Terraform line fixed it (+70% throughput). They showed that a 1 s playlist cache halved the edge pods and removed 98% of the origin's playlist load. And they showed that the edge cache is what lets one small origin VM serve hundreds of viewers. On the final configuration, the delivered system handles about 900 concurrent mixed users (~630 req/s) with under 0.1% errors. It stays flat for 22 minutes under sustained load, and a sudden kick-off spike is absorbed within 3–4 minutes, faster when pre-warmed. The next limits are clear and measured: the single PostgreSQL VM and the 8-node cap, not the video path. The whole project stayed within the $300 credit (Section 5).
+90+ combines GKE (autoscaled stateless services behind one load balancer), Compute Engine VMs (database and live origin, plus a temporary load generator) and Cloud Functions (scheduling, upload handling, budget protection). Everything is defined in Terraform and can be rebuilt with a handful of scripts. The load tests changed the design rather than just measuring it. They showed that the shared database, not the pods, limited the api, and one Terraform line fixed it (+70% throughput). They showed that a 1 s playlist cache halved the edge pods and removed 98% of the origin's playlist load. And they showed that the edge cache is what lets one small origin VM serve hundreds of viewers. On the final configuration, the delivered system handles about 900 concurrent mixed users (~630 req/s) with under 0.1% errors. It stays flat for 22 minutes under sustained load, and a sudden kick-off spike is absorbed within 3–4 minutes, faster when pre-warmed. The next limits are clear and measured: the single PostgreSQL VM and the 8-node cap, not the video path. The whole project cost ≈ $68 of the $300 credit, with alerts and an automatic guard in place (Section 5).
 
 ## Appendix: repository map
 
